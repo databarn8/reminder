@@ -34,6 +34,14 @@ class NotificationScheduler : BroadcastReceiver() {
         val enableFlash = intent.getBooleanExtra(EXTRA_ENABLE_FLASH, true)
         val enableSound = intent.getBooleanExtra(EXTRA_ENABLE_SOUND, true)
         val enableVibration = intent.getBooleanExtra(EXTRA_ENABLE_VIBRATION, true)
+        val leadUpDaysRemaining = intent.getIntExtra(EXTRA_LEAD_UP_DAYS, 0)
+
+        val displayTitle = if (leadUpDaysRemaining > 0) {
+            val noun = if (leadUpDaysRemaining == 1) "day" else "days"
+            "⏳ In $leadUpDaysRemaining $noun: $title"
+        } else {
+            title
+        }
         
         // Check meeting mode and adjust behavior
         val meetingModeManager = MeetingModeManager.getInstance(context)
@@ -51,7 +59,7 @@ class NotificationScheduler : BroadcastReceiver() {
         val shouldEnableSound = meetingModeManager.shouldEnableSound()
         val shouldEnableVibration = meetingModeManager.shouldEnableVibration()
         
-        android.util.Log.d("NotificationScheduler", "Showing notification for: $title")
+        android.util.Log.d("NotificationScheduler", "Showing notification for: $displayTitle")
         android.util.Log.d("NotificationScheduler", "Reminder ID: $reminderId")
         android.util.Log.d("NotificationScheduler", "Trigger type: $triggerType")
         android.util.Log.d("NotificationScheduler", "Meeting mode: $isMeetingMode")
@@ -95,17 +103,17 @@ class NotificationScheduler : BroadcastReceiver() {
         
         // Launch alarm activity for immediate alerts
         val reminder = reminderJson?.let { parseReminderFromJson(it) }
-        launchAlarmActivity(context, title, content, reminderId, reminder)
+        launchAlarmActivity(context, displayTitle, content, reminderId, reminder)
         
         // Show notification only if not in meeting mode
         if (shouldShowNotification) {
-            showNotification(context, title, content, reminderId)
+            showNotification(context, displayTitle, content, reminderId)
         } else {
             android.util.Log.d("NotificationScheduler", "Meeting mode enabled - skipping full notification")
         }
         
-        // Send email if reminder data is available
-        reminderJson?.let { json ->
+        // Send email only for the due-date alarm, not for each lead-up reminder
+        if (leadUpDaysRemaining == 0) reminderJson?.let { json ->
             try {
                 val reminder = parseReminderFromJson(json)
                 val emailService = EnhancedEmailService()
@@ -131,6 +139,7 @@ class NotificationScheduler : BroadcastReceiver() {
         private const val EXTRA_ENABLE_FLASH = "enable_flash"
         private const val EXTRA_ENABLE_SOUND = "enable_sound"
         private const val EXTRA_ENABLE_VIBRATION = "enable_vibration"
+        private const val EXTRA_LEAD_UP_DAYS = "lead_up_days"
 
         fun scheduleReminder(context: Context, reminder: Reminder) {
             val triggerPoints = reminder.getTriggerPointsList()
@@ -265,6 +274,9 @@ class NotificationScheduler : BroadcastReceiver() {
             
             // Schedule repeat alarms if needed
             scheduleRepeatAlarms(context, reminder)
+
+            // Schedule daily lead-up alarms before the due date (if enabled)
+            scheduleLeadUpAlarms(context, reminder)
         }
         
         private fun scheduleRepeatAlarms(context: Context, reminder: Reminder) {
@@ -339,6 +351,79 @@ class NotificationScheduler : BroadcastReceiver() {
             }
         }
 
+        /**
+         * Extra daily alarms in the leadUpDays days before the due date, at the same
+         * time of day, so a long-range reminder is not missed.
+         */
+        private fun scheduleLeadUpAlarms(context: Context, reminder: Reminder) {
+            val leadUpDays = reminder.getRepeatPatternData().leadUpDays
+            if (leadUpDays <= 0) return
+
+            val zone = java.time.ZoneId.systemDefault()
+            val due = java.time.Instant.ofEpochMilli(reminder.reminderTime)
+                .atZone(zone)
+                .toLocalDateTime()
+            val times = ReminderDateUtils.leadUpTimes(due, leadUpDays)
+
+            if (times.isEmpty()) {
+                android.util.Log.d("NotificationScheduler", "No future lead-up alarms for reminder ${reminder.id}")
+                return
+            }
+
+            android.util.Log.d(
+                "NotificationScheduler",
+                "Scheduling ${times.size} lead-up alarm(s) for reminder ${reminder.id} (leadUpDays=$leadUpDays)"
+            )
+
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val reminderJson = reminderToJson(reminder)
+
+            times.forEach { (daysBefore, localTime) ->
+                val triggerTime = localTime.atZone(zone).toInstant().toEpochMilli()
+
+                val intent = Intent(context, NotificationScheduler::class.java).apply {
+                    putExtra(EXTRA_REMINDER_TITLE, reminder.content)
+                    putExtra(EXTRA_REMINDER_CONTENT, reminder.content)
+                    putExtra(EXTRA_REMINDER_ID, reminder.id)
+                    putExtra(EXTRA_REMINDER_JSON, reminderJson)
+                    putExtra(EXTRA_TRIGGER_TYPE, "DAYS_BEFORE")
+                    putExtra(EXTRA_ENABLE_FLASH, true)
+                    putExtra(EXTRA_ENABLE_SOUND, true)
+                    putExtra(EXTRA_ENABLE_VIBRATION, true)
+                    putExtra(EXTRA_LEAD_UP_DAYS, daysBefore)
+                }
+
+                val requestCode = "${reminder.id}_lead_$daysBefore".hashCode()
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        if (!alarmManager.canScheduleExactAlarms()) {
+                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                        } else {
+                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                        }
+                    } else {
+                        alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                    }
+                    android.util.Log.d(
+                        "NotificationScheduler",
+                        "Lead-up alarm in $daysBefore day(s) scheduled at ${java.util.Date(triggerTime)}"
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.e(
+                        "NotificationScheduler",
+                        "Failed to schedule lead-up alarm in $daysBefore day(s): ${e.message}"
+                    )
+                }
+            }
+        }
+
         fun cancelReminder(context: Context, reminderId: Int) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             
@@ -357,6 +442,32 @@ class NotificationScheduler : BroadcastReceiver() {
                 alarmManager.cancel(pendingIntent)
             }
             
+            // Cancel lead-up alarms (one per day before the due date)
+            for (k in 0..ReminderDateUtils.MAX_LEAD_UP_DAYS) {
+                val requestCode = "${reminderId}_lead_$k".hashCode()
+                val intent = Intent(context, NotificationScheduler::class.java)
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                alarmManager.cancel(pendingIntent)
+            }
+
+            // Cancel the primary and repeat alarms as well
+            val extraCodes = mutableListOf("${reminderId}_primary")
+            for (i in 0..10) extraCodes.add("${reminderId}_repeat_$i")
+            extraCodes.forEach { code ->
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    code.hashCode(),
+                    Intent(context, NotificationScheduler::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                alarmManager.cancel(pendingIntent)
+            }
+
             android.util.Log.d("NotificationScheduler", "Cancelled all alarms for reminder ID: $reminderId")
         }
 

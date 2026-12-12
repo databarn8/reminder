@@ -227,7 +227,13 @@ data class RepeatPattern(
     val daysOfWeek: List<java.time.DayOfWeek>? = null, // For weekly repeats
     val dayOfMonth: Int? = null, // For monthly repeats
     @Serializable(with = LocalDateSerializer::class)
-    val endDate: java.time.LocalDate? = null // Optional end date
+    val endDate: java.time.LocalDate? = null, // Optional end date
+    /**
+     * Extra daily reminders scheduled this many days before the due date,
+     * at the same time of day, until the due date. 0 = off.
+     * Stored inside the repeatPattern JSON so no database migration is needed.
+     */
+    val leadUpDays: Int = 0
 ) {
     companion object {
         fun fromJson(json: String): RepeatPattern {

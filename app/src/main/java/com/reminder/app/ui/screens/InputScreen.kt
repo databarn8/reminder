@@ -3,7 +3,6 @@ package com.reminder.app.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -1209,6 +1208,8 @@ fun InputScreen(
     var whenTime by remember {
         mutableStateOf(if (reminderId == null) ReminderDateUtils.time(selectedTime) else "")
     }
+    // Extra daily reminders in the N days before the due date (0 = off)
+    var leadUpDays by remember { mutableStateOf(0) }
     var focusTimeField by remember { mutableStateOf(false) }
     
     // Common time suggestions
@@ -1286,6 +1287,7 @@ fun InputScreen(
                         whenTime = reminder.whenTime ?: ""
                         alertConfig = reminder.getAlertConfigData()
                         repeatPattern = reminder.getRepeatPatternData()
+                        leadUpDays = reminder.getRepeatPatternData().leadUpDays
                         alertLevel = reminder.getAlertLevelEnum()
                         
                         // Initialize selectedTriggerPoint from reminder's trigger points
@@ -1397,6 +1399,7 @@ fun InputScreen(
                         whenTime = freshReminder.whenTime ?: ""
                         alertConfig = freshReminder.getAlertConfigData()
                         repeatPattern = freshReminder.getRepeatPatternData()
+                        leadUpDays = freshReminder.getRepeatPatternData().leadUpDays
                         alertLevel = freshReminder.getAlertLevelEnum()
                         
                         // Update date/time fields
@@ -1619,7 +1622,7 @@ fun InputScreen(
                                 )
                                 val repeatPatternJson = kotlinx.serialization.json.Json.encodeToString(
                                     RepeatPattern.serializer(),
-                                    repeatPattern
+                                    repeatPattern.copy(leadUpDays = leadUpDays)
                                 )
                                 
                                 // Store the selected trigger point as JSON using custom serialization
@@ -1929,7 +1932,7 @@ fun InputScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Quick long-range presets
+                    // Quick long-range presets, two rows so no horizontal scrolling is needed
                     Text(
                         text = "⏩ Quick set",
                         style = MaterialTheme.typography.labelMedium,
@@ -1937,12 +1940,22 @@ fun InputScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        DatePreset.values().forEach { preset ->
+                        DatePreset.values().take(4).forEach { preset ->
+                            FilterChip(
+                                selected = ReminderDateUtils.matchingPreset(selectedDate) == preset,
+                                onClick = { applyPreset(preset) },
+                                label = { Text(preset.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        DatePreset.values().drop(4).forEach { preset ->
                             FilterChip(
                                 selected = ReminderDateUtils.matchingPreset(selectedDate) == preset,
                                 onClick = { applyPreset(preset) },
@@ -2045,6 +2058,64 @@ fun InputScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Early daily reminders before the due date, so a long-range date is not missed
+                    Text(
+                        text = "🔔 Remind me early",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    val leadUpPreview: String = if (leadUpDays == 0) {
+                        "Off — only the due-date reminder"
+                    } else {
+                        val dueLdt = java.time.LocalDateTime.of(selectedDate, selectedTime)
+                        val leads = ReminderDateUtils.leadUpTimes(dueLdt, leadUpDays)
+                        if (leads.isEmpty()) {
+                            "No future early alerts fit before ${ReminderDateUtils.longDate(selectedDate)}"
+                        } else {
+                            val fmt = DateTimeFormatter.ofPattern("MMM d")
+                            val noun = if (leads.size == 1) "alert" else "alerts"
+                            "Daily at ${ReminderDateUtils.time(selectedTime)} · ${leads.first().second.format(fmt)} → ${leads.last().second.format(fmt)} (${leads.size} extra $noun)"
+                        }
+                    }
+                    Text(
+                        text = leadUpPreview,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(0 to "Off", 3 to "3d", 7 to "7d", 14 to "14d", 30 to "30d").forEach { (days, label) ->
+                            FilterChip(
+                                selected = leadUpDays == days,
+                                onClick = { leadUpDays = days },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(-7 to "−7", -1 to "−1", 1 to "+1", 7 to "+7").forEach { (delta, label) ->
+                            OutlinedButton(
+                                onClick = {
+                                    leadUpDays = (leadUpDays + delta)
+                                        .coerceIn(0, ReminderDateUtils.MAX_LEAD_UP_DAYS)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) {
+                                Text(label, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))

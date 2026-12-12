@@ -34,6 +34,9 @@ enum class DatePreset(val label: String, val description: String) {
 }
 
 object ReminderDateUtils {
+    /** Upper bound so a single reminder cannot flood AlarmManager. */
+    const val MAX_LEAD_UP_DAYS: Int = 60
+
     private val LONG_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
     private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
@@ -69,4 +72,21 @@ object ReminderDateUtils {
     /** Hour/minute shifts roll the date forward or back when they cross midnight. */
     fun shiftMinutes(date: LocalDate, time: LocalTime, minutes: Long): LocalDateTime =
         LocalDateTime.of(date, time).plusMinutes(minutes)
+
+    /**
+     * Extra daily reminder times leading up to [due]: one per day for [days] days
+     * before the due date down to 1 day before, skipping any already in the past.
+     * Ordered earliest first; each pair is (daysBefore, triggerTime).
+     */
+    fun leadUpTimes(
+        due: LocalDateTime,
+        days: Int,
+        now: LocalDateTime = LocalDateTime.now()
+    ): List<Pair<Int, LocalDateTime>> {
+        if (days <= 0) return emptyList()
+        return (1..days.coerceAtMost(MAX_LEAD_UP_DAYS))
+            .map { k -> k to due.minusDays(k.toLong()) }
+            .filter { (_, time) -> time.isAfter(now) }
+            .sortedBy { (_, time) -> time }
+    }
 }

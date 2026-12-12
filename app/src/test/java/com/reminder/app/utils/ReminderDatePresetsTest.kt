@@ -101,4 +101,43 @@ class ReminderDatePresetsTest {
         assertEquals("9:05 AM", ReminderDateUtils.time(LocalTime.of(9, 5)))
         assertEquals("11:59 PM", ReminderDateUtils.time(LocalTime.of(23, 59)))
     }
+
+    @Test
+    fun `lead up gives one alert per day before the due date`() {
+        val due = java.time.LocalDateTime.of(2027, 12, 20, 9, 0)
+        val now = java.time.LocalDateTime.of(2026, 12, 12, 10, 0)
+        val times = ReminderDateUtils.leadUpTimes(due, 7, now)
+
+        assertEquals(7, times.size)
+        assertEquals(7 to java.time.LocalDateTime.of(2027, 12, 13, 9, 0), times.first())
+        assertEquals(1 to java.time.LocalDateTime.of(2027, 12, 19, 9, 0), times.last())
+    }
+
+    @Test
+    fun `lead up skips times that are already past`() {
+        val due = java.time.LocalDateTime.of(2026, 12, 14, 9, 0)
+        val now = java.time.LocalDateTime.of(2026, 12, 12, 10, 0)
+        val times = ReminderDateUtils.leadUpTimes(due, 3, now)
+
+        assertEquals(1, times.size)
+        assertEquals(1 to java.time.LocalDateTime.of(2026, 12, 13, 9, 0), times.first())
+    }
+
+    @Test
+    fun `lead up is capped`() {
+        val due = java.time.LocalDateTime.of(2028, 12, 31, 9, 0)
+        val now = java.time.LocalDateTime.of(2026, 12, 12, 0, 0)
+        assertEquals(
+            ReminderDateUtils.MAX_LEAD_UP_DAYS,
+            ReminderDateUtils.leadUpTimes(due, 100, now).size
+        )
+    }
+
+    @Test
+    fun `zero lead up means off`() {
+        val due = java.time.LocalDateTime.of(2027, 12, 20, 9, 0)
+        val now = java.time.LocalDateTime.of(2026, 12, 12, 0, 0)
+        assertEquals(0, ReminderDateUtils.leadUpTimes(due, 0, now).size)
+        assertEquals(0, ReminderDateUtils.leadUpTimes(due, -5, now).size)
+    }
 }
