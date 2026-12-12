@@ -373,8 +373,72 @@ fun ReminderCard(
                     maxLines = 1
                 )
                 
+
+            }
+            
+            Spacer(modifier = Modifier.height(4.dp))
+            
+            // Message content with dynamic font size
+            Text(
+                text = reminder.content,
+                style = if (reminder.content.length > 50) {
+                    MaterialTheme.typography.bodyMedium
+                } else {
+                    MaterialTheme.typography.titleMedium
+                },
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+            
+            Spacer(modifier = Modifier.height(2.dp))
+            
+            // Bottom row with alert level and time
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Alert level display
+                Text(
+                    text = "Alert: ${when (reminder.getAlertLevelEnum()) {
+                        AlertLevel.LOW -> "Low"
+                        AlertLevel.HIGH -> "High"
+                        AlertLevel.URGENT -> "Urgent"
+                    }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (reminder.getAlertLevelEnum()) {
+                        AlertLevel.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
+                        AlertLevel.HIGH -> MaterialTheme.colorScheme.secondary
+                        AlertLevel.URGENT -> MaterialTheme.colorScheme.error
+                    },
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+                
+                // Time display
+                if (reminder.reminderTime == 0L) {
+                    Text(
+                        text = "⚠️ No time",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1
+                    )
+                } else {
+                    Text(
+                        text = dateFormat.format(Date(reminder.reminderTime)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
                 Row(
-                    modifier = Modifier.wrapContentWidth(),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (savedLocation != null) {
@@ -468,17 +532,6 @@ fun ReminderCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    IconButton(
-                        onClick = onArchiveClick,
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Archive,
-                            contentDescription = "Archive",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
                     
                     IconButton(
                         onClick = onCloneClick,
@@ -515,65 +568,6 @@ fun ReminderCard(
                         )
                     }
                 }
-            }
-            
-            Spacer(modifier = Modifier.height(4.dp))
-            
-            // Message content with dynamic font size
-            Text(
-                text = reminder.content,
-                style = if (reminder.content.length > 50) {
-                    MaterialTheme.typography.bodyMedium
-                } else {
-                    MaterialTheme.typography.titleMedium
-                },
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                modifier = Modifier.fillMaxWidth()
-            )
-            
-            Spacer(modifier = Modifier.height(2.dp))
-            
-            // Bottom row with alert level and time
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Alert level display
-                Text(
-                    text = "Alert: ${when (reminder.getAlertLevelEnum()) {
-                        AlertLevel.LOW -> "Low"
-                        AlertLevel.HIGH -> "High"
-                        AlertLevel.URGENT -> "Urgent"
-                    }}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = when (reminder.getAlertLevelEnum()) {
-                        AlertLevel.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
-                        AlertLevel.HIGH -> MaterialTheme.colorScheme.secondary
-                        AlertLevel.URGENT -> MaterialTheme.colorScheme.error
-                    },
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-                
-                // Time display
-                if (reminder.reminderTime == 0L) {
-                    Text(
-                        text = "⚠️ No time",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 1
-                    )
-                } else {
-                    Text(
-                        text = dateFormat.format(Date(reminder.reminderTime)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-            }
         }
     }
 }
