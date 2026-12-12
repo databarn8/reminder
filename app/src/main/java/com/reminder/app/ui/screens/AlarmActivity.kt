@@ -696,7 +696,7 @@ fun AlarmScreen(
                 )
                 
                 // Walk to a location captured with a photo, if present
-                val savedLocation = remember(content) { AttachmentLocation.parse(content) }
+                val savedLocation = remember(content) { AttachmentLocation.anyLocation(content) }
                 if (savedLocation != null) {
                     OutlinedButton(
                         onClick = {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Videocam
@@ -28,17 +29,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
+import com.reminder.app.utils.AttachmentLocation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
+
+/** One attached file; photos may carry their own GPS position. */
+data class Attachment(
+    val name: String,
+    val uri: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null
+) {
+    val hasLocation: Boolean get() = latitude != null && longitude != null
+    val locationText: String
+        get() = if (hasLocation) String.format(Locale.US, "%.5f, %.5f", latitude, longitude) else ""
+}
 
 @Composable
 fun FileAttachmentComponent(
-    attachedFiles: List<Pair<String, String>>, // List of (fileName, fileUri)
-    onFilesSelected: (List<Pair<String, String>>) -> Unit,
+    attachedFiles: List<Attachment>,
+    onFilesSelected: (List<Attachment>) -> Unit,
     onFileClick: (String) -> Unit = {},
     onFileRemove: (Int) -> Unit = {},
-    onPhotoCaptured: () -> Unit = {}
+    onPhotoCaptured: (String) -> Unit = {},
+    onLocationClick: (Attachment) -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -52,26 +69,35 @@ fun FileAttachmentComponent(
         return file.name to uri
     }
 
-    // Photo capture
     val photoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         val target = pendingPhoto
         pendingPhoto = null
         if (success && target != null) {
-            onFilesSelected(attachedFiles + (target.first to target.second.toString()))
-            onPhotoCaptured()
+            val exif = readExifLocation(context, target.second)
+            onFilesSelected(
+                attachedFiles + Attachment(
+                    name = target.first,
+                    uri = target.second.toString(),
+                    latitude = exif?.first,
+                    longitude = exif?.second
+                )
+            )
+            // The camera may not embed GPS; let the editor capture the phone position.
+            if (exif == null) onPhotoCaptured(target.second.toString())
         }
     }
 
-    // Short video capture
     val videoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CaptureVideo()
     ) { success ->
         val target = pendingVideo
         pendingVideo = null
         if (success && target != null) {
-            onFilesSelected(attachedFiles + (target.first to target.second.toString()))
+            onFilesSelected(
+                attachedFiles + Attachment(target.first, target.second.toString())
+            )
         }
     }
 
@@ -99,7 +125,6 @@ fun FileAttachmentComponent(
         }
     }
 
-    // File picker launcher
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -115,7 +140,14 @@ fun FileAttachmentComponent(
             }
 
             val newFiles = uris.mapNotNull { uri ->
-                Pair(getFileName(uri, context), uri.toString())
+                val name = getFileName(uri, context)
+                val exif = if (isImage(context, uri, name)) readExifLocation(context, uri) else null
+                Attachment(
+                    name = name,
+                    uri = uri.toString(),
+                    latitude = exif?.first,
+                    longitude = exif?.second
+                )
             }
 
             if (newFiles.isNotEmpty()) {
@@ -139,7 +171,7 @@ fun FileAttachmentComponent(
             style = MaterialTheme.typography.titleMedium
         )
         Text(
-            text = "Take a photo or a quick video with the camera, or attach a file from storage.",
+            text = "Photos and videos are attached to the reminder. Photos keep their GPS position when available.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -198,15 +230,15 @@ fun FileAttachmentComponent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    attachedFiles.forEach { (fileName, fileUri) ->
+                    attachedFiles.forEach { attachment ->
                         FileItem(
-                            fileName = fileName,
-                            fileUri = fileUri,
-                            onClick = { onFileClick(fileUri) },
+                            attachment = attachment,
+                            onClick = { onFileClick(attachment.uri) },
                             onRemove = {
-                                val index = attachedFiles.indexOf(Pair(fileName, fileUri))
+                                val index = attachedFiles.indexOf(attachment)
                                 if (index != -1) onFileRemove(index)
-                            }
+                            },
+                            onLocationClick = { onLocationClick(attachment) }
                         )
                     }
                 }
@@ -217,10 +249,10 @@ fun FileAttachmentComponent(
 
 @Composable
 private fun FileItem(
-    fileName: String,
-    fileUri: String,
+    attachment: Attachment,
     onClick: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onLocationClick: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -237,7 +269,7 @@ private fun FileItem(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AttachmentThumbnail(fileName = fileName, fileUri = fileUri)
+                AttachmentThumbnail(fileName = attachment.name, fileUri = attachment.uri)
 
                 Column(
                     modifier = Modifier
@@ -245,14 +277,32 @@ private fun FileItem(
                         .padding(start = 8.dp)
                 ) {
                     Text(
-                        text = fileName,
+                        text = attachment.name,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1
                     )
+                    if (attachment.hasLocation) {
+                        Text(
+                            text = "📍 ${attachment.locationText}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
             Row {
+                if (attachment.hasLocation) {
+                    IconButton(onClick = onLocationClick, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Default.LocationOn,
+                            contentDescription = "Open photo location",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Default.OpenInBrowser,
@@ -274,7 +324,6 @@ private fun FileItem(
     }
 }
 
-/** Shows a small thumbnail for images, a paperclip for everything else. */
 @Composable
 private fun AttachmentThumbnail(fileName: String, fileUri: String) {
     val context = LocalContext.current
@@ -315,6 +364,35 @@ private fun looksLikeImage(fileName: String, fileUri: String, context: Context):
         lower.endsWith(".heic") || lower.endsWith(".heif")
 }
 
+private fun isImage(context: Context, uri: Uri, name: String): Boolean {
+    val mime = try {
+        context.contentResolver.getType(uri)
+    } catch (e: Exception) {
+        null
+    }
+    if (mime?.startsWith("image/") == true) return true
+    val lower = name.lowercase()
+    return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") ||
+        lower.endsWith(".webp") || lower.endsWith(".heic") || lower.endsWith(".heif")
+}
+
+private fun readExifLocation(context: Context, uri: Uri): Pair<Double, Double>? {
+    return try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val exif = ExifInterface(input)
+            val latLong = exif.latLong
+            if (latLong != null && latLong.size >= 2) {
+                latLong[0].toDouble() to latLong[1].toDouble()
+            } else {
+                null
+            }
+        }
+    } catch (e: Exception) {
+        android.util.Log.d("FileAttachment", "No EXIF location: ${e.message}")
+        null
+    }
+}
+
 private fun loadThumbnail(context: Context, uri: Uri, maxSize: Int): android.graphics.Bitmap? {
     return try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -348,30 +426,43 @@ private fun getFileName(uri: Uri, context: Context): String {
 }
 
 // Function to format file attachments for storage in reminder content
-fun formatFileAttachmentsForStorage(files: List<Pair<String, String>>): String {
+fun formatFileAttachmentsForStorage(files: List<Attachment>): String {
     if (files.isEmpty()) return ""
-    return files.joinToString("\n\n") { (fileName, fileUri) ->
-        "📎 File: $fileName\nLink: $fileUri"
+    return files.joinToString("\n\n") { attachment ->
+        val builder = StringBuilder()
+        builder.append("📎 File: ${attachment.name}\nLink: ${attachment.uri}")
+        if (attachment.hasLocation) {
+            builder.append(
+                String.format(
+                    Locale.US,
+                    "\n📍 Geo: %.6f,%.6f",
+                    attachment.latitude,
+                    attachment.longitude
+                )
+            )
+        }
+        builder.toString()
     }
 }
 
 // Function to parse file attachments from reminder content
-fun parseFileAttachmentsFromContent(content: String): List<Pair<String, String>> {
-    val files = mutableListOf<Pair<String, String>>()
-    val filePattern = Regex("📎 File: ([^\n]+)\nLink: ([^\n\n]+)", RegexOption.DOT_MATCHES_ALL)
-    val matches = filePattern.findAll(content)
-
-    for (match in matches) {
-        val fileName = match.groupValues[1].trim()
-        val fileUri = match.groupValues[2].trim()
-        if (fileName.isNotEmpty()) {
-            files.add(Pair(fileName, fileUri))
-        }
-    }
-    return files
+fun parseFileAttachmentsFromContent(content: String): List<Attachment> {
+    val pattern = Regex(
+        "📎 File: ([^\\n]+)\\nLink: ([^\\n]+)(?:\\n📍 Geo: (-?\\d+(?:\\.\\d+)?),(-?\\d+(?:\\.\\d+)?))?",
+        RegexOption.DOT_MATCHES_ALL
+    )
+    return pattern.findAll(content).mapNotNull { match ->
+        val name = match.groupValues[1].trim()
+        val uri = match.groupValues[2].trim()
+        if (name.isEmpty()) return@mapNotNull null
+        Attachment(
+            name = name,
+            uri = uri,
+            latitude = match.groupValues[3].toDoubleOrNull(),
+            longitude = match.groupValues[4].toDoubleOrNull()
+        )
+    }.toList()
 }
 
-// Function to clean content for display (remove file attachments)
-fun cleanContentForDisplay(content: String): String {
-    return content.replace(Regex("📎 File: [^\n]+\nLink: [^\n\n]+(\n\n)?"), "")
-}
+// Function to clean content for display (remove file attachments and their geo lines)
+fun cleanContentForDisplay(content: String): String = AttachmentLocation.stripAttachments(content)

@@ -73,6 +73,8 @@ import com.reminder.app.utils.ReminderDateUtils
 import com.reminder.app.viewmodel.ReminderViewModel
 import com.reminder.app.MainActivity
 import com.reminder.app.ui.components.FileAttachmentComponent
+import com.reminder.app.ui.components.Attachment
+import com.reminder.app.ui.components.LocationMapPreview
 import com.reminder.app.ui.components.formatFileAttachmentsForStorage
 import com.reminder.app.ui.components.parseFileAttachmentsFromContent
 import com.reminder.app.ui.components.cleanContentForDisplay
@@ -1093,14 +1095,14 @@ fun InputScreen(
     var isFileMode by remember { mutableStateOf(false) } // Toggle between reminder and file mode
     
     // Multi-file support
-    var attachedFiles by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) } // List of (fileName, fileUri)
+    var attachedFiles by remember { mutableStateOf<List<Attachment>>(emptyList()) }
     
     // Single content field - supports both typing and voice
     var content by remember { mutableStateOf("") }
     var isProcessing by remember { mutableStateOf(false) }
     
     // Function to handle file selection
-    fun handleFilesSelected(newFiles: List<Pair<String, String>>) {
+    fun handleFilesSelected(newFiles: List<Attachment>) {
         attachedFiles = newFiles
         // Update content to include file attachments
         val cleanContent = cleanContentForDisplay(content)
@@ -1109,6 +1111,13 @@ fun InputScreen(
             fileAttachmentsText
         } else {
             "$cleanContent\n\n$fileAttachmentsText"
+        }
+        // If a photo already carries GPS (camera EXIF), make it the walk-to location.
+        val geo = newFiles.lastOrNull { it.hasLocation }
+        if (geo != null) {
+            val withoutLocation = AttachmentLocation.strip(content)
+            val locationLine = AttachmentLocation.format(geo.latitude!!, geo.longitude!!)
+            content = if (withoutLocation.isBlank()) locationLine else "$withoutLocation\n\n$locationLine"
         }
     }
     
@@ -1139,13 +1148,26 @@ fun InputScreen(
     }
     
     // ---- Location capture for photos --------------------------------------
-    fun applyCapturedLocation(latitude: Double, longitude: Double) {
+    var pendingLocationUri by remember { mutableStateOf<String?>(null) }
+
+    fun applyCapturedLocation(latitude: Double, longitude: Double, uri: String?) {
+        if (uri != null) {
+            attachedFiles = attachedFiles.map { attachment ->
+                if (attachment.uri == uri) {
+                    attachment.copy(latitude = latitude, longitude = longitude)
+                } else attachment
+            }
+            val cleanContent = cleanContentForDisplay(content)
+            val fileAttachmentsText = formatFileAttachmentsForStorage(attachedFiles)
+            content = if (cleanContent.isBlank()) fileAttachmentsText
+            else "$cleanContent\n\n$fileAttachmentsText"
+        }
         val withoutLocation = AttachmentLocation.strip(content)
         val locationLine = AttachmentLocation.format(latitude, longitude)
         content = if (withoutLocation.isBlank()) locationLine else "$withoutLocation\n\n$locationLine"
     }
 
-    fun requestLocationCapture() {
+    fun requestLocationCapture(uri: String) {
         val locationManager = context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager
         val lastKnown = try {
             locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
@@ -1154,13 +1176,13 @@ fun InputScreen(
             null
         }
         if (lastKnown != null) {
-            applyCapturedLocation(lastKnown.latitude, lastKnown.longitude)
+            applyCapturedLocation(lastKnown.latitude, lastKnown.longitude, uri)
             return
         }
 
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                applyCapturedLocation(location.latitude, location.longitude)
+                applyCapturedLocation(location.latitude, location.longitude, uri)
                 try { locationManager.removeUpdates(this) } catch (_: Exception) {}
             }
             override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
@@ -1187,10 +1209,13 @@ fun InputScreen(
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) requestLocationCapture()
+        if (granted) {
+            pendingLocationUri?.let { requestLocationCapture(it) }
+        }
     }
 
-    fun captureLocationForPhoto() {
+    fun captureLocationForPhoto(uri: String) {
+        pendingLocationUri = uri
         val fineGranted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
@@ -1198,7 +1223,7 @@ fun InputScreen(
             context, Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
         if (fineGranted || coarseGranted) {
-            requestLocationCapture()
+            requestLocationCapture(uri)
         } else {
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
         }
@@ -1951,42 +1976,80 @@ fun InputScreen(
                         onFilesSelected = { newFiles -> handleFilesSelected(newFiles) },
                         onFileClick = { fileUri -> handleFileClick(fileUri) },
                         onFileRemove = { index -> handleFileRemove(index) },
-                        onPhotoCaptured = { captureLocationForPhoto() }
+                        onPhotoCaptured = { uri -> captureLocationForPhoto(uri) },
+                        onLocationClick = { attachment ->
+                            if (attachment.hasLocation) {
+                                MapLauncher.walkTo(
+                                    context,
+                                    attachment.latitude!!,
+                                    attachment.longitude!!,
+                                    attachment.name
+                                )
+                            }
+                        }
                     )
 
-                    val savedLocation = AttachmentLocation.parse(content)
+                    val savedLocation = AttachmentLocation.anyLocation(content)
                     if (savedLocation != null) {
                         Spacer(modifier = Modifier.height(4.dp))
-                        OutlinedCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    MapLauncher.walkTo(
-                                        context,
-                                        savedLocation.first,
-                                        savedLocation.second,
-                                        "Reminder"
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "📍 Location saved",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = String.format(
+                                            java.util.Locale.US,
+                                            "%.5f, %.5f",
+                                            savedLocation.first,
+                                            savedLocation.second
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "📍 Location saved",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "🧭 Walk to it",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                LocationMapPreview(savedLocation.first, savedLocation.second)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            MapLauncher.walkTo(
+                                                context, savedLocation.first, savedLocation.second, "Reminder"
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                                    ) { Text("Walk", fontSize = 11.sp) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            MapLauncher.showOnMap(
+                                                context, savedLocation.first, savedLocation.second, "Reminder"
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                                    ) { Text("Maps", fontSize = 11.sp) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            MapLauncher.shareLocation(
+                                                context, savedLocation.first, savedLocation.second, "Reminder"
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                                    ) { Text("Save/Share", fontSize = 10.sp) }
+                                }
                             }
                         }
                     }

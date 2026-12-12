@@ -640,12 +640,30 @@ class NotificationScheduler : BroadcastReceiver() {
     
             // Use system alarm sound for urgent notifications
             val alarmSoundUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+
+            // Show the saved place in the notification, with a direct Maps action
+            val location = AttachmentLocation.anyLocation(content)
+            val cleaned = AttachmentLocation.strip(AttachmentLocation.stripAttachments(content))
+            val notificationText = buildString {
+                append(cleaned.ifBlank { content })
+                if (location != null) {
+                    append("\n📍 ")
+                    append(
+                        String.format(
+                            java.util.Locale.US,
+                            "%.5f, %.5f",
+                            location.first,
+                            location.second
+                        )
+                    )
+                }
+            }
             
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            val notificationBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
-                .setContentText(content)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+                .setContentText(notificationText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(notificationText))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -668,7 +686,22 @@ class NotificationScheduler : BroadcastReceiver() {
                 .setFullScreenIntent(fullScreenPendingIntent, true) // This should trigger AlarmActivity
                 .setPriority(NotificationCompat.PRIORITY_MAX) // Maximum priority
                 .setCategory(NotificationCompat.CATEGORY_ALARM) // Use alarm category for higher priority
-                .build()
+
+            if (location != null) {
+                val mapPendingIntent = PendingIntent.getActivity(
+                    context,
+                    reminderId + 7000 + repeatIndex,
+                    MapLauncher.mapIntent(location.first, location.second, title),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                notificationBuilder.addAction(
+                    R.drawable.ic_notification,
+                    "Walk to it",
+                    mapPendingIntent
+                )
+            }
+
+            val notification = notificationBuilder.build()
 
             val notificationManager = NotificationManagerCompat.from(context)
             

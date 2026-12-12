@@ -346,7 +346,7 @@ fun ReminderCard(
     val context = LocalContext.current
     val dateFormat = SimpleDateFormat("MMM dd, yyyy 'at' hh:mm a", Locale.getDefault())
     var showSavedConfirmation by remember { mutableStateOf(false) }
-    val savedLocation = remember(reminder.content) { AttachmentLocation.parse(reminder.content) }
+    val savedLocation = remember(reminder.content) { AttachmentLocation.anyLocation(reminder.content) }
     
     Card(
         modifier = Modifier

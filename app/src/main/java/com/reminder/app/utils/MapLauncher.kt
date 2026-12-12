@@ -51,6 +51,30 @@ object MapLauncher {
         }
     }
 
+    /** Intent for a notification action or a PendingIntent (map pin). */
+    fun mapIntent(latitude: Double, longitude: Double, label: String = "Saved place"): Intent =
+        Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude(${Uri.encode(label)})")
+        )
+
+    /** Share a Maps link (lets the user save it to Keep/Notes or send it). */
+    fun shareLocation(context: Context, latitude: Double, longitude: Double, label: String = "Saved place") {
+        val url = "https://www.google.com/maps/search/?api=1&query=$latitude,$longitude"
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "$label\n$url")
+        }
+        try {
+            context.startActivity(
+                Intent.createChooser(send, "Save or share location")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            android.util.Log.e("MapLauncher", "Share failed: ${e.message}")
+        }
+    }
+
     private fun tryStart(context: Context, intent: Intent): Boolean {
         return try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
