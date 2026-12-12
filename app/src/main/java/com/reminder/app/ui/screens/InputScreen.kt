@@ -2077,33 +2077,57 @@ fun InputScreen(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         listOf(0 to "Off", 3 to "3d", 7 to "7d", 14 to "14d", 30 to "30d").forEach { (days, label) ->
                             FilterChip(
                                 selected = leadUpDays == days,
                                 onClick = { leadUpDays = days },
-                                label = { Text(label, fontSize = 11.sp) }
+                                modifier = Modifier.weight(1f),
+                                label = {
+                                    Text(
+                                        label,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             )
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf(-7 to "−7", -1 to "−1", 1 to "+1", 7 to "+7").forEach { (delta, label) ->
+                    if (leadUpDays > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedButton(
                                 onClick = {
-                                    leadUpDays = (leadUpDays + delta)
-                                        .coerceIn(0, ReminderDateUtils.MAX_LEAD_UP_DAYS)
+                                    leadUpDays = (leadUpDays - 1).coerceAtLeast(1)
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(34.dp),
+                                    .height(32.dp),
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                            ) {
-                                Text(label, fontSize = 11.sp, maxLines = 1)
-                            }
+                            ) { Text("−", fontSize = 14.sp) }
+                            Text(
+                                "$leadUpDays day${if (leadUpDays == 1) "" else "s"} before",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(2f)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    leadUpDays = (leadUpDays + 1)
+                                        .coerceAtMost(ReminderDateUtils.MAX_LEAD_UP_DAYS)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) { Text("+", fontSize = 14.sp) }
                         }
                     }
 
