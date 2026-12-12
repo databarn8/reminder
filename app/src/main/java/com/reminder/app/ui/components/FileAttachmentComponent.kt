@@ -294,29 +294,29 @@ private fun FileItem(
 
             Row {
                 if (attachment.hasLocation) {
-                    IconButton(onClick = onLocationClick, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = onLocationClick, modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Default.LocationOn,
                             contentDescription = "Open photo location",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
-                IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Default.OpenInBrowser,
                         contentDescription = "View File",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Default.Close,
                         contentDescription = "Remove File",
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
