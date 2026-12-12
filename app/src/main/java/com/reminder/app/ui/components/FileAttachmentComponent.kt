@@ -12,8 +12,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,6 +76,7 @@ fun FileAttachmentComponent(
     }
 
     fun launchPhoto() {
+        android.util.Log.d("FileAttachment", "launchPhoto -> ACTION_IMAGE_CAPTURE")
         try {
             val target = newCaptureTarget("photo", "jpg")
             pendingPhoto = target
@@ -84,6 +88,7 @@ fun FileAttachmentComponent(
     }
 
     fun launchVideo() {
+        android.util.Log.d("FileAttachment", "launchVideo -> ACTION_VIDEO_CAPTURE")
         try {
             val target = newCaptureTarget("video", "mp4")
             pendingVideo = target
@@ -130,37 +135,55 @@ fun FileAttachmentComponent(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "Attachments",
+            text = "Add to this reminder",
             style = MaterialTheme.typography.titleMedium
         )
+        Text(
+            text = "Take a photo or a quick video with the camera, or attach a file from storage.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
+            Button(
                 onClick = { launchPhoto() },
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
             ) {
-                Text("📷 Photo", fontSize = 11.sp, maxLines = 1)
-            }
-            OutlinedButton(
-                onClick = { launchVideo() },
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
-            ) {
-                Text("🎥 Video", fontSize = 11.sp, maxLines = 1)
+                Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Take photo", fontSize = 11.sp, maxLines = 1)
             }
             Button(
-                onClick = { launchFilePicker() },
+                onClick = { launchVideo() },
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                )
             ) {
-                Text("📁 Files", fontSize = 11.sp, maxLines = 1)
+                Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Quick video", fontSize = 11.sp, maxLines = 1)
             }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        OutlinedButton(
+            onClick = { launchFilePicker() },
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+        ) {
+            Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Attach a file from phone storage", fontSize = 12.sp)
         }
 
         if (attachedFiles.isNotEmpty()) {

@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.reminder.app.R
 import com.reminder.app.MainActivity
 import com.reminder.app.data.Reminder
+import com.reminder.app.data.AlertConfig
 import com.reminder.app.utils.EnhancedEmailService
 import com.reminder.app.ui.screens.AlarmActivity
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,11 @@ class NotificationScheduler : BroadcastReceiver() {
         val repeatIntervalMin = intent.getIntExtra(EXTRA_REPEAT_INTERVAL_MIN, 0)
         val repeatEndless = intent.getBooleanExtra(EXTRA_REPEAT_ENDLESS, false)
         val repeatScheduledAt = intent.getLongExtra(EXTRA_REPEAT_SCHEDULED_AT, 0L)
+        val alertConfigJson = intent.getStringExtra(EXTRA_ALERT_CONFIG) ?: ""
+        val soundEnabled = alertConfigJson
+            .takeIf { it.isNotBlank() }
+            ?.let { AlertConfig.fromJson(it).sound.enabled }
+            ?: true
 
         val baseTitle = if (leadUpDaysRemaining > 0) {
             val noun = if (leadUpDaysRemaining == 1) "day" else "days"
@@ -113,11 +119,11 @@ class NotificationScheduler : BroadcastReceiver() {
         
         // Launch alarm activity for immediate alerts
         val reminder = reminderJson?.let { parseReminderFromJson(it) }
-        launchAlarmActivity(context, displayTitle, content, reminderId, reminder, repeatIndex, repeatTotal, repeatIntervalMin)
+        launchAlarmActivity(context, displayTitle, content, reminderId, reminder, repeatIndex, repeatTotal, repeatIntervalMin, alertConfigJson)
         
         // Show notification only if not in meeting mode
         if (shouldShowNotification) {
-            showNotification(context, displayTitle, content, reminderId, reminder?.alertLevel, repeatIndex, repeatTotal, repeatIntervalMin)
+            showNotification(context, displayTitle, content, reminderId, reminder?.alertLevel, repeatIndex, repeatTotal, repeatIntervalMin, soundEnabled, alertConfigJson)
         } else {
             android.util.Log.d("NotificationScheduler", "Meeting mode enabled - skipping full notification")
         }
@@ -138,7 +144,8 @@ class NotificationScheduler : BroadcastReceiver() {
                     next,
                     repeatIndex + 1,
                     -1,
-                    repeatIntervalMin
+                    repeatIntervalMin,
+                    alertConfigJson
                 )
                 android.util.Log.d(
                     "NotificationScheduler",
@@ -175,6 +182,7 @@ class NotificationScheduler : BroadcastReceiver() {
         private const val EXTRA_ENABLE_SOUND = "enable_sound"
         private const val EXTRA_ENABLE_VIBRATION = "enable_vibration"
         private const val EXTRA_LEAD_UP_DAYS = "lead_up_days"
+        private const val EXTRA_ALERT_CONFIG = "alert_config"
         private const val EXTRA_REPEAT_INDEX = "repeat_index"
         private const val EXTRA_REPEAT_TOTAL = "repeat_total"
         private const val EXTRA_REPEAT_INTERVAL_MIN = "repeat_interval_min"
@@ -229,6 +237,7 @@ class NotificationScheduler : BroadcastReceiver() {
                         putExtra(EXTRA_ENABLE_FLASH, triggerPoint.enableFlash)
                         putExtra(EXTRA_ENABLE_SOUND, triggerPoint.enableSound)
                         putExtra(EXTRA_ENABLE_VIBRATION, triggerPoint.enableVibration)
+                        putExtra(EXTRA_ALERT_CONFIG, reminder.alertConfig ?: "")
                         putExtra(EXTRA_REPEAT_INDEX, 0)
                         putExtra(
                             EXTRA_REPEAT_TOTAL,
@@ -351,7 +360,7 @@ class NotificationScheduler : BroadcastReceiver() {
                 if (firstRepeat > now) {
                     scheduleRepeatAlarm(
                         context, reminder.id, reminder.content, reminder.content,
-                        reminderJson, firstRepeat, 1, -1, intervalMinutes
+                        reminderJson, firstRepeat, 1, -1, intervalMinutes, reminder.alertConfig ?: ""
                     )
                 }
                 return
@@ -364,7 +373,7 @@ class NotificationScheduler : BroadcastReceiver() {
                     context, reminder.id, reminder.content, reminder.content, reminderJson,
                     triggerTime, index,
                     count.coerceAtMost(ReminderDateUtils.MAX_ALERT_REPEATS),
-                    intervalMinutes
+                    intervalMinutes, reminder.alertConfig ?: ""
                 )
             }
         }
@@ -382,7 +391,8 @@ class NotificationScheduler : BroadcastReceiver() {
             triggerTime: Long,
             repeatIndex: Int,
             repeatTotal: Int,
-            intervalMinutes: Int
+            intervalMinutes: Int,
+            alertConfigJson: String
         ) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, NotificationScheduler::class.java).apply {
@@ -394,6 +404,7 @@ class NotificationScheduler : BroadcastReceiver() {
                 putExtra(EXTRA_ENABLE_FLASH, true)
                 putExtra(EXTRA_ENABLE_SOUND, true)
                 putExtra(EXTRA_ENABLE_VIBRATION, true)
+                putExtra(EXTRA_ALERT_CONFIG, alertConfigJson)
                 putExtra(EXTRA_REPEAT_INDEX, repeatIndex)
                 putExtra(EXTRA_REPEAT_TOTAL, repeatTotal)
                 putExtra(EXTRA_REPEAT_INTERVAL_MIN, intervalMinutes)
@@ -467,6 +478,7 @@ class NotificationScheduler : BroadcastReceiver() {
                     putExtra(EXTRA_ENABLE_FLASH, true)
                     putExtra(EXTRA_ENABLE_SOUND, true)
                     putExtra(EXTRA_ENABLE_VIBRATION, true)
+                    putExtra(EXTRA_ALERT_CONFIG, reminder.alertConfig ?: "")
                     putExtra(EXTRA_LEAD_UP_DAYS, daysBefore)
                 }
 
@@ -588,7 +600,9 @@ class NotificationScheduler : BroadcastReceiver() {
             alertLevel: String? = null,
             repeatIndex: Int = 0,
             repeatTotal: Int = 0,
-            repeatIntervalMinutes: Int = 0
+            repeatIntervalMinutes: Int = 0,
+            soundEnabled: Boolean = true,
+            alertConfigJson: String = ""
         ) {
             createNotificationChannel(context)
     
@@ -601,6 +615,7 @@ class NotificationScheduler : BroadcastReceiver() {
                 putExtra("repeat_index", repeatIndex)
                 putExtra("repeat_total", repeatTotal)
                 putExtra("repeat_interval_min", repeatIntervalMinutes)
+                putExtra("alert_config", alertConfigJson)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
     
@@ -642,8 +657,14 @@ class NotificationScheduler : BroadcastReceiver() {
                 .setWhen(System.currentTimeMillis()) // Show timestamp
                 .setShowWhen(true) // Display timestamp
                 .setLights(android.graphics.Color.RED, 1000, 1000) // Blink lights
-                .setVibrate(longArrayOf(0, 500, 200, 500)) // Vibration pattern
-                .setSound(alarmSoundUri) // Use system alarm sound
+                .apply {
+                    if (soundEnabled) {
+                        setVibrate(longArrayOf(0, 500, 200, 500))
+                        setSound(alarmSoundUri)
+                    } else {
+                        setSilent(true)
+                    }
+                }
                 .setFullScreenIntent(fullScreenPendingIntent, true) // This should trigger AlarmActivity
                 .setPriority(NotificationCompat.PRIORITY_MAX) // Maximum priority
                 .setCategory(NotificationCompat.CATEGORY_ALARM) // Use alarm category for higher priority
@@ -673,7 +694,7 @@ class NotificationScheduler : BroadcastReceiver() {
             }
         }
 
-        private fun launchAlarmActivity(context: Context, title: String, content: String, reminderId: Int, reminder: Reminder? = null, repeatIndex: Int = 0, repeatTotal: Int = 0, repeatIntervalMinutes: Int = 0) {
+        private fun launchAlarmActivity(context: Context, title: String, content: String, reminderId: Int, reminder: Reminder? = null, repeatIndex: Int = 0, repeatTotal: Int = 0, repeatIntervalMinutes: Int = 0, alertConfigJson: String = "") {
             try {
                 val intent = android.content.Intent(context, AlarmActivity::class.java).apply {
                     putExtra("alarm_title", title)

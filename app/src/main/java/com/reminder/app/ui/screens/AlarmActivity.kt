@@ -175,8 +175,12 @@ class AlarmActivity : ComponentActivity() {
         // Load alert level config
         val alertLevelConfig = loadAlertLevelConfig(this)
         
-        // Get alert config for the alert level
-        val alertConfig = getAlertConfigForLevel(alertLevelConfig, alertLevel)
+        // Per-reminder alert style (sound on/off) overrides the global level config
+        val alertConfigJson = intent.getStringExtra("alert_config")
+        val alertConfig = alertConfigJson
+            ?.takeIf { it.isNotBlank() }
+            ?.let { AlertConfig.fromJson(it) }
+            ?: getAlertConfigForLevel(alertLevelConfig, alertLevel)
         
         handler = Handler(Looper.getMainLooper())
         

@@ -2478,6 +2478,48 @@ fun InputScreen(
                     
                     Spacer(modifier = Modifier.height(4.dp))
 
+                    // Alert style: with sound or visual only
+                    Text(
+                        text = "🔔 Alert style",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            true to "🔊 With sound",
+                            false to "🔇 Visual only"
+                        ).forEach { (withSound, label) ->
+                            FilterChip(
+                                selected = alertConfig.sound.enabled == withSound,
+                                onClick = {
+                                    alertConfig = alertConfig.copy(
+                                        sound = alertConfig.sound.copy(enabled = withSound),
+                                        vibration = alertConfig.vibration.copy(enabled = withSound)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                                label = {
+                                    Text(
+                                        label,
+                                        fontSize = 11.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Visual only keeps the screen flash and alarm screen, without sound or vibration.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
                     // Repeating alert: fire N times, every X minutes
                     Text(
                         text = "🔁 Repeat alert",
