@@ -90,6 +90,20 @@ object ReminderDateUtils {
     }
 
     /**
+     * Next alarm time for an endless repeat chain. If the intended next time is
+     * already in the past (late delivery), fall back to now + interval.
+     */
+    fun nextRepeatTime(
+        scheduledAtMs: Long,
+        intervalMinutes: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long? {
+        if (intervalMinutes <= 0) return null
+        val candidate = scheduledAtMs + intervalMinutes * 60_000L
+        return if (candidate > nowMs) candidate else nowMs + intervalMinutes * 60_000L
+    }
+
+    /**
      * Repeat-alert trigger times after the first alert: every [intervalMinutes]
      * minutes, for [count] total alerts (including the first). Times already in
      * the past are skipped. Each pair is (alertIndex, triggerMs) where the first

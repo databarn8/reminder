@@ -135,6 +135,10 @@ class AlarmActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
             WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
         )
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         
         var title = intent.getStringExtra("alarm_title") ?: "Reminder"
         var content = intent.getStringExtra("alarm_content") ?: "Your reminder is due!"
@@ -148,6 +152,7 @@ class AlarmActivity : ComponentActivity() {
         val reminderId = intent.getIntExtra("reminder_id", -1)
         val repeatIndex = intent.getIntExtra("repeat_index", 0)
         val repeatTotal = intent.getIntExtra("repeat_total", 0)
+        val repeatIntervalMin = intent.getIntExtra("repeat_interval_min", 0)
         
         // Check if this is a test sound stop request
         val isTestSoundStop = intent.getBooleanExtra("TEST_SOUND_STOP", false)
@@ -191,6 +196,7 @@ class AlarmActivity : ComponentActivity() {
                     maxAlarms = maxAlarms,
                     repeatIndex = repeatIndex,
                     repeatTotal = repeatTotal,
+                    repeatIntervalMinutes = repeatIntervalMin,
                     onStopRepeating = { stopRepeatingAlerts(reminderId, repeatIndex) }
                 )
             }
@@ -574,11 +580,13 @@ fun AlarmScreen(
     maxAlarms: Int,
     repeatIndex: Int = 0,
     repeatTotal: Int = 0,
+    repeatIntervalMinutes: Int = 0,
     onStopRepeating: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
     var repeatsStopped by remember { mutableStateOf(false) }
+    val repeatEndless = repeatTotal < 0
     val repeatRemaining = if (repeatsStopped) 0 else (repeatTotal - (repeatIndex + 1)).coerceAtLeast(0)
     
     // Sound times will come from alertConfig.sound.repeatCount, not global preferences
@@ -706,18 +714,25 @@ fun AlarmScreen(
                 }
 
                 // Repeating alert status and stop control
-                if (repeatTotal > 1) {
+                if (repeatEndless || repeatTotal > 1) {
+                    val status = when {
+                        repeatsStopped -> "repeats stopped"
+                        repeatEndless -> "repeating every ${repeatIntervalMinutes} min until you stop"
+                        repeatRemaining > 0 -> "$repeatRemaining more to come"
+                        repeatIndex + 1 >= repeatTotal -> "last alert"
+                        else -> ""
+                    }
                     Text(
-                        text = if (repeatRemaining > 0) {
-                            "Alert ${repeatIndex + 1} of $repeatTotal · $repeatRemaining more to come"
+                        text = if (repeatEndless) {
+                            "Alert ${repeatIndex + 1} · $status"
                         } else {
-                            "Alert ${repeatIndex + 1} of $repeatTotal · repeats stopped"
+                            "Alert ${repeatIndex + 1} of $repeatTotal · $status"
                         },
                         fontSize = 13.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center
                     )
-                    if (repeatRemaining > 0) {
+                    if (!repeatsStopped && (repeatEndless || repeatRemaining > 0)) {
                         OutlinedButton(
                             onClick = {
                                 onStopRepeating()

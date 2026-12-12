@@ -2370,10 +2370,12 @@ fun InputScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     val repInterval = repeatPattern.alertRepeatIntervalMinutes
+                    val repEndless = repInterval > 0 && repeatPattern.alertRepeatCount == 0
                     val repCount = repeatPattern.alertRepeatCount.coerceAtLeast(2)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(
-                            listOf(0 to "Off", 5 to "5m", 10 to "10m"),
+                            listOf(0 to "Off", 1 to "1m", 2 to "2m"),
+                            listOf(3 to "3m", 5 to "5m", 10 to "10m"),
                             listOf(15 to "15m", 30 to "30m", 60 to "1h")
                         ).forEach { rowItems ->
                             Row(
@@ -2392,7 +2394,7 @@ fun InputScreen(
                                             } else {
                                                 repeatPattern.copy(
                                                     alertRepeatIntervalMinutes = minutes,
-                                                    alertRepeatCount = repCount
+                                                    alertRepeatCount = if (repEndless) 0 else repCount
                                                 )
                                             }
                                         },
@@ -2420,48 +2422,60 @@ fun InputScreen(
                             OutlinedButton(
                                 onClick = {
                                     repeatPattern = repeatPattern.copy(
-                                        alertRepeatCount = (repCount - 1).coerceAtLeast(2)
+                                        alertRepeatCount = if (repEndless) 3 else (repCount - 1).coerceAtLeast(2)
                                     )
                                 },
                                 modifier = Modifier.height(32.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                             ) { Text("−", fontSize = 14.sp) }
                             Text(
-                                "$repCount",
+                                if (repEndless) "∞" else "$repCount",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             OutlinedButton(
                                 onClick = {
                                     repeatPattern = repeatPattern.copy(
-                                        alertRepeatCount = (repCount + 1)
+                                        alertRepeatCount = if (repEndless) 3 else (repCount + 1)
                                             .coerceAtMost(ReminderDateUtils.MAX_ALERT_REPEATS)
                                     )
                                 },
                                 modifier = Modifier.height(32.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
                             ) { Text("+", fontSize = 14.sp) }
+                            FilterChip(
+                                selected = repEndless,
+                                onClick = { repeatPattern = repeatPattern.copy(alertRepeatCount = 0) },
+                                label = { Text("Until I stop", fontSize = 10.sp, maxLines = 1) }
+                            )
                         }
 
-                        // Preview: first alert plus every repeat
                         val dueMs = java.time.LocalDateTime.of(selectedDate, selectedTime)
                             .atZone(java.time.ZoneId.systemDefault())
                             .toInstant()
                             .toEpochMilli()
                         val firstMs = selectedTriggerPoint?.calculateTriggerTime(dueMs) ?: dueMs
-                        val alertTimes = ReminderDateUtils.repeatAlertTimes(firstMs, repInterval, repCount)
                         val zone = java.time.ZoneId.systemDefault()
-                        val preview = (listOf(firstMs) + alertTimes.map { it.second })
-                            .joinToString(" · ") {
-                                ReminderDateUtils.time(
-                                    java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalTime()
-                                )
-                            }
-                        Text(
-                            text = "$repCount alerts: $preview",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (repEndless) {
+                            Text(
+                                text = "Every $repInterval min from ${ReminderDateUtils.time(java.time.Instant.ofEpochMilli(firstMs).atZone(zone).toLocalTime())} until you stop",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            val alertTimes = ReminderDateUtils.repeatAlertTimes(firstMs, repInterval, repCount)
+                            val preview = (listOf(firstMs) + alertTimes.map { it.second })
+                                .joinToString(" · ") {
+                                    ReminderDateUtils.time(
+                                        java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalTime()
+                                    )
+                                }
+                            Text(
+                                text = "$repCount alerts: $preview",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))

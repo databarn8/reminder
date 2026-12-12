@@ -156,4 +156,28 @@ class ReminderDatePresetsTest {
             ReminderDateUtils.repeatAlertTimes(first, 5, 999, 0).size
         )
     }
+
+    @Test
+    fun `next repeat keeps the interval`() {
+        val scheduled = 1_800_000_000_000L
+        assertEquals(
+            scheduled + 60_000L,
+            ReminderDateUtils.nextRepeatTime(scheduled, 1, scheduled + 500L)
+        )
+    }
+
+    @Test
+    fun `late repeat delivery restarts from now`() {
+        val scheduled = 1_800_000_000_000L
+        val now = scheduled + 7 * 60_000L
+        assertEquals(
+            now + 5 * 60_000L,
+            ReminderDateUtils.nextRepeatTime(scheduled, 5, now)
+        )
+    }
+
+    @Test
+    fun `next repeat with no interval is null`() {
+        assertEquals(null, ReminderDateUtils.nextRepeatTime(1_800_000_000_000L, 0, 0))
+    }
 }
