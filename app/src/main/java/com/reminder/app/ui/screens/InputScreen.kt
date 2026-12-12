@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1248,18 +1249,6 @@ fun InputScreen(
         whenTime = ReminderDateUtils.time(selectedTime)
         applyDayLabel(selectedDate)
     }
-
-    fun shiftMinutes(minutes: Long) {
-        val shifted = ReminderDateUtils.shiftMinutes(selectedDate, selectedTime, minutes)
-        selectedDate = shifted.toLocalDate()
-        selectedTime = shifted.toLocalTime()
-        whenDay = ReminderDateUtils.dayLabel(selectedDate)
-        whenTime = ReminderDateUtils.time(selectedTime)
-        if (content.isNotBlank()) {
-            val updated = updateContentDay(content, whenDay)
-            if (updated != content) content = updated
-        }
-    }
     // ------------------------------------------------------------------------
 
     // Function to parse file attachments from content is now in SimpleFilePicker.kt
@@ -1947,7 +1936,15 @@ fun InputScreen(
                             FilterChip(
                                 selected = ReminderDateUtils.matchingPreset(selectedDate) == preset,
                                 onClick = { applyPreset(preset) },
-                                label = { Text(preset.label, fontSize = 11.sp) }
+                                modifier = Modifier.weight(1f),
+                                label = {
+                                    Text(
+                                        preset.label,
+                                        fontSize = 11.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             )
                         }
                     }
@@ -1959,9 +1956,19 @@ fun InputScreen(
                             FilterChip(
                                 selected = ReminderDateUtils.matchingPreset(selectedDate) == preset,
                                 onClick = { applyPreset(preset) },
-                                label = { Text(preset.label, fontSize = 11.sp) }
+                                modifier = Modifier.weight(1f),
+                                label = {
+                                    Text(
+                                        preset.label,
+                                        fontSize = 11.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                             )
                         }
+                        // Keeps the second row aligned with the 4 columns above
+                        Spacer(modifier = Modifier.weight(1f))
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -2021,23 +2028,6 @@ fun InputScreen(
                         listOf(-7L to "−7d", -1L to "−1d", 1L to "+1d", 7L to "+7d").forEach { (delta, label) ->
                             OutlinedButton(
                                 onClick = { shiftDays(delta) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(34.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                            ) {
-                                Text(label, fontSize = 11.sp, maxLines = 1)
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf(-60L to "−1h", -15L to "−15m", 15L to "+15m", 60L to "+1h").forEach { (delta, label) ->
-                            OutlinedButton(
-                                onClick = { shiftMinutes(delta) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(34.dp),

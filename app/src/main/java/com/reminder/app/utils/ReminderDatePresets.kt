@@ -18,8 +18,8 @@ enum class DatePreset(val label: String, val description: String) {
     TWO_WEEKS("2W", "2 weeks"),
     ONE_MONTH("1M", "1 month"),
     TWO_MONTHS("2M", "2 months"),
-    NINETY_DAYS("90D", "90 days"),
-    ONE_NINETY_DAYS("190D", "190 days"),
+    THREE_MONTHS("3M", "3 months"),
+    SIX_MONTHS("6M", "6 months"),
     ONE_YEAR("1Y", "1 year");
 
     fun dateFrom(today: LocalDate): LocalDate = when (this) {
@@ -27,8 +27,8 @@ enum class DatePreset(val label: String, val description: String) {
         TWO_WEEKS -> today.plusWeeks(2)
         ONE_MONTH -> today.plusMonths(1)
         TWO_MONTHS -> today.plusMonths(2)
-        NINETY_DAYS -> today.plusDays(90)
-        ONE_NINETY_DAYS -> today.plusDays(190)
+        THREE_MONTHS -> today.plusMonths(3)
+        SIX_MONTHS -> today.plusMonths(6)
         ONE_YEAR -> today.plusYears(1)
     }
 }
@@ -68,10 +68,6 @@ object ReminderDateUtils {
         DatePreset.values().firstOrNull { it.dateFrom(today) == date }
 
     fun shiftDays(date: LocalDate, days: Long): LocalDate = date.plusDays(days)
-
-    /** Hour/minute shifts roll the date forward or back when they cross midnight. */
-    fun shiftMinutes(date: LocalDate, time: LocalTime, minutes: Long): LocalDateTime =
-        LocalDateTime.of(date, time).plusMinutes(minutes)
 
     /**
      * Extra daily reminder times leading up to [due]: one per day for [days] days

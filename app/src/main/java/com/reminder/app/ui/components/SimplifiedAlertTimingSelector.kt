@@ -25,9 +25,7 @@ fun SimplifiedAlertTimingSelector(
         "15 min before" to TriggerPoint(TriggerType.MINUTES_BEFORE, 15),
         "30 min before" to TriggerPoint(TriggerType.MINUTES_BEFORE, 30),
         "1 hour before" to TriggerPoint(TriggerType.HOURS_BEFORE, 1),
-        "2 hours before" to TriggerPoint(TriggerType.HOURS_BEFORE, 2),
-        "1 day before" to TriggerPoint(TriggerType.DAYS_BEFORE, 1),
-        "1 week before" to TriggerPoint(TriggerType.WEEKS_BEFORE, 1)
+        "2 hours before" to TriggerPoint(TriggerType.HOURS_BEFORE, 2)
     )
     
     Column(

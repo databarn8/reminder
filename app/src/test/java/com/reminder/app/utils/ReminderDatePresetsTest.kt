@@ -16,17 +16,15 @@ class ReminderDatePresetsTest {
         assertEquals(LocalDate.of(2026, 12, 25), DatePreset.TWO_WEEKS.dateFrom(today))
         assertEquals(LocalDate.of(2027, 1, 11), DatePreset.ONE_MONTH.dateFrom(today))
         assertEquals(LocalDate.of(2027, 2, 11), DatePreset.TWO_MONTHS.dateFrom(today))
-        assertEquals(LocalDate.of(2027, 3, 11), DatePreset.NINETY_DAYS.dateFrom(today))
-        assertEquals(LocalDate.of(2027, 6, 19), DatePreset.ONE_NINETY_DAYS.dateFrom(today))
+        assertEquals(LocalDate.of(2027, 3, 11), DatePreset.THREE_MONTHS.dateFrom(today))
+        assertEquals(LocalDate.of(2027, 6, 11), DatePreset.SIX_MONTHS.dateFrom(today))
         assertEquals(LocalDate.of(2027, 12, 11), DatePreset.ONE_YEAR.dateFrom(today))
     }
 
     @Test
-    fun `day based presets are exact day counts`() {
+    fun `week presets are exact day counts`() {
         assertEquals(today.plusDays(7), DatePreset.ONE_WEEK.dateFrom(today))
         assertEquals(today.plusDays(14), DatePreset.TWO_WEEKS.dateFrom(today))
-        assertEquals(today.plusDays(90), DatePreset.NINETY_DAYS.dateFrom(today))
-        assertEquals(today.plusDays(190), DatePreset.ONE_NINETY_DAYS.dateFrom(today))
     }
 
     @Test
@@ -71,28 +69,6 @@ class ReminderDatePresetsTest {
         assertEquals(DatePreset.ONE_WEEK, ReminderDateUtils.matchingPreset(today.plusDays(7), today))
         assertEquals(DatePreset.ONE_YEAR, ReminderDateUtils.matchingPreset(today.plusYears(1), today))
         assertNull(ReminderDateUtils.matchingPreset(today.plusDays(3), today))
-    }
-
-    @Test
-    fun `minute shift rolls into the next day`() {
-        val result = ReminderDateUtils.shiftMinutes(
-            LocalDate.of(2026, 12, 31),
-            LocalTime.of(23, 45),
-            30
-        )
-        assertEquals(LocalDate.of(2027, 1, 1), result.toLocalDate())
-        assertEquals(LocalTime.of(0, 15), result.toLocalTime())
-    }
-
-    @Test
-    fun `minute shift rolls back into the previous day`() {
-        val result = ReminderDateUtils.shiftMinutes(
-            LocalDate.of(2027, 1, 1),
-            LocalTime.of(0, 10),
-            -30
-        )
-        assertEquals(LocalDate.of(2026, 12, 31), result.toLocalDate())
-        assertEquals(LocalTime.of(23, 40), result.toLocalTime())
     }
 
     @Test
