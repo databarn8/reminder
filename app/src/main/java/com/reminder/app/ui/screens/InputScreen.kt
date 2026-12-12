@@ -1100,6 +1100,26 @@ fun InputScreen(
     // Single content field - supports both typing and voice
     var content by remember { mutableStateOf("") }
     var isProcessing by remember { mutableStateOf(false) }
+
+    // The text box shows only the user's text; attachments and GPS stay hidden.
+    fun userTextOf(raw: String): String {
+        val markers = listOf("📎 File: ", "📍 Location: ")
+            .map { raw.indexOf(it) }
+            .filter { it >= 0 }
+        val cut = markers.minOrNull() ?: raw.length
+        return raw.substring(0, cut).removeSuffix("\n\n").removeSuffix("\n")
+    }
+
+    fun mergeUserText(newText: String): String {
+        val attachmentsText = formatFileAttachmentsForStorage(attachedFiles)
+        val globalLocation = AttachmentLocation.parse(content)
+        val locationLine = globalLocation?.let {
+            String.format(java.util.Locale.US, "📍 Location: %.6f,%.6f", it.first, it.second)
+        }
+        return listOf(newText, attachmentsText, locationLine ?: "")
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
+    }
     
     // Function to handle file selection
     fun handleFilesSelected(newFiles: List<Attachment>) {
@@ -1624,7 +1644,7 @@ fun InputScreen(
     LaunchedEffect(speechResult) {
         speechResult?.let { result ->
             if (!result.contains("permission") && !result.contains("not available") && !result.contains("error") && !result.contains("Try:") && !result.contains("Hey Google")) {
-                content = result
+                content = mergeUserText(result)
                 
             }
             speechManager.clearSpeechResult()
@@ -1945,8 +1965,8 @@ fun InputScreen(
                     
                     // Single content field (typing + voice) - expandable up to 5 lines with smaller font
                     OutlinedTextField(
-                        value = content,
-                        onValueChange = { content = it },
+                        value = userTextOf(content),
+                        onValueChange = { content = mergeUserText(it) },
                         label = {
                             Text(
                                 text = "What do you need?",
