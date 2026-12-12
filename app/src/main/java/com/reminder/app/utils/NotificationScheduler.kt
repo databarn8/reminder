@@ -35,12 +35,19 @@ class NotificationScheduler : BroadcastReceiver() {
         val enableSound = intent.getBooleanExtra(EXTRA_ENABLE_SOUND, true)
         val enableVibration = intent.getBooleanExtra(EXTRA_ENABLE_VIBRATION, true)
         val leadUpDaysRemaining = intent.getIntExtra(EXTRA_LEAD_UP_DAYS, 0)
+        val repeatIndex = intent.getIntExtra(EXTRA_REPEAT_INDEX, 0)
+        val repeatTotal = intent.getIntExtra(EXTRA_REPEAT_TOTAL, 0)
 
-        val displayTitle = if (leadUpDaysRemaining > 0) {
+        val baseTitle = if (leadUpDaysRemaining > 0) {
             val noun = if (leadUpDaysRemaining == 1) "day" else "days"
             "⏳ In $leadUpDaysRemaining $noun: $title"
         } else {
             title
+        }
+        val displayTitle = if (repeatTotal > 1) {
+            "$baseTitle · alert ${repeatIndex + 1}/$repeatTotal"
+        } else {
+            baseTitle
         }
         
         // Check meeting mode and adjust behavior
@@ -103,7 +110,7 @@ class NotificationScheduler : BroadcastReceiver() {
         
         // Launch alarm activity for immediate alerts
         val reminder = reminderJson?.let { parseReminderFromJson(it) }
-        launchAlarmActivity(context, displayTitle, content, reminderId, reminder)
+        launchAlarmActivity(context, displayTitle, content, reminderId, reminder, repeatIndex, repeatTotal)
         
         // Show notification only if not in meeting mode
         if (shouldShowNotification) {
@@ -112,8 +119,8 @@ class NotificationScheduler : BroadcastReceiver() {
             android.util.Log.d("NotificationScheduler", "Meeting mode enabled - skipping full notification")
         }
         
-        // Send email only for the due-date alarm, not for each lead-up reminder
-        if (leadUpDaysRemaining == 0) reminderJson?.let { json ->
+        // Email only for the real due alert, not for lead-up or repeat alerts
+        if (leadUpDaysRemaining == 0 && repeatIndex == 0) reminderJson?.let { json ->
             try {
                 val reminder = parseReminderFromJson(json)
                 val emailService = EnhancedEmailService()
@@ -140,6 +147,8 @@ class NotificationScheduler : BroadcastReceiver() {
         private const val EXTRA_ENABLE_SOUND = "enable_sound"
         private const val EXTRA_ENABLE_VIBRATION = "enable_vibration"
         private const val EXTRA_LEAD_UP_DAYS = "lead_up_days"
+        private const val EXTRA_REPEAT_INDEX = "repeat_index"
+        private const val EXTRA_REPEAT_TOTAL = "repeat_total"
 
         fun scheduleReminder(context: Context, reminder: Reminder) {
             val triggerPoints = reminder.getTriggerPointsList()
@@ -189,6 +198,12 @@ class NotificationScheduler : BroadcastReceiver() {
                         putExtra(EXTRA_ENABLE_FLASH, triggerPoint.enableFlash)
                         putExtra(EXTRA_ENABLE_SOUND, triggerPoint.enableSound)
                         putExtra(EXTRA_ENABLE_VIBRATION, triggerPoint.enableVibration)
+                        putExtra(EXTRA_REPEAT_INDEX, 0)
+                        putExtra(
+                            EXTRA_REPEAT_TOTAL,
+                            reminder.getRepeatPatternData().alertRepeatCount
+                                .coerceAtMost(ReminderDateUtils.MAX_ALERT_REPEATS)
+                        )
                     }
 
                     // Use unique request code for primary trigger
@@ -272,81 +287,76 @@ class NotificationScheduler : BroadcastReceiver() {
                 android.util.Log.w("NotificationScheduler", "No valid trigger points found for reminder ${reminder.id}")
             }
             
-            // Schedule repeat alarms if needed
-            scheduleRepeatAlarms(context, reminder)
+            // Schedule the repeating alert: first alert + N-1 repeats
+            val firstTriggerTime = primaryTriggerPoint?.calculateTriggerTime(reminder.reminderTime) ?: reminder.reminderTime
+            scheduleAlertRepeats(context, reminder, firstTriggerTime)
 
             // Schedule daily lead-up alarms before the due date (if enabled)
             scheduleLeadUpAlarms(context, reminder)
         }
         
-        private fun scheduleRepeatAlarms(context: Context, reminder: Reminder) {
-            val repeatPattern = reminder.getRepeatPatternData()
-            if (repeatPattern.type == com.reminder.app.data.RepeatType.NONE) return
-            
-            android.util.Log.d("NotificationScheduler", "Setting up repeat alarms for type: ${repeatPattern.type}, interval: ${repeatPattern.interval}")
-            
+        /**
+         * Repeating alert: every alertRepeatIntervalMinutes minutes for
+         * alertRepeatCount total alerts (the first is the primary alarm).
+         */
+        private fun scheduleAlertRepeats(context: Context, reminder: Reminder, firstTriggerTime: Long) {
+            val pattern = reminder.getRepeatPatternData()
+            val intervalMinutes = pattern.alertRepeatIntervalMinutes
+            val count = pattern.alertRepeatCount
+            if (intervalMinutes <= 0 || count <= 1) return
+
+            val times = ReminderDateUtils.repeatAlertTimes(firstTriggerTime, intervalMinutes, count)
+            if (times.isEmpty()) {
+                android.util.Log.d("NotificationScheduler", "No future repeat alerts for reminder ${reminder.id}")
+                return
+            }
+
+            android.util.Log.d(
+                "NotificationScheduler",
+                "Scheduling ${times.size} repeat alert(s) every $intervalMinutes min for reminder ${reminder.id} (total=$count)"
+            )
+
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val currentTime = System.currentTimeMillis()
-            
-            // FIX: Only schedule the next 2 occurrences to prevent notification spam
-            // This prevents multiple notifications for the same reminder
-            val nextOccurrences = reminder.getFutureOccurrences(2)
-            
-            // Schedule only the next 2 future occurrences
-            nextOccurrences.forEachIndexed { index, nextTime ->
-                val triggerTime = nextTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                
-                if (triggerTime > currentTime) {
-                    val intent = Intent(context, NotificationScheduler::class.java).apply {
-                        putExtra(EXTRA_REMINDER_TITLE, reminder.content)
-                        putExtra(EXTRA_REMINDER_CONTENT, reminder.content)
-                        putExtra(EXTRA_REMINDER_ID, reminder.id)
-                        putExtra(EXTRA_REMINDER_JSON, reminderToJson(reminder))
-                        putExtra(EXTRA_TRIGGER_TYPE, "REPEAT_OCCURRENCE")
-                        putExtra(EXTRA_ENABLE_FLASH, true)
-                        putExtra(EXTRA_ENABLE_SOUND, true)
-                        putExtra(EXTRA_ENABLE_VIBRATION, true)
-                    }
-                    
-                    // Use unique request code for repeat occurrence
-                    val requestCode = "${reminder.id}_repeat_$index".hashCode()
-                    val pendingIntent = PendingIntent.getBroadcast(
-                        context,
-                        requestCode,
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    
-                    try {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                            if (!alarmManager.canScheduleExactAlarms()) {
-                                alarmManager.setAndAllowWhileIdle(
-                                    AlarmManager.RTC_WAKEUP,
-                                    triggerTime,
-                                    pendingIntent
-                                )
-                                android.util.Log.d("NotificationScheduler", "Repeat alarm $index scheduled with setAndAllowWhileIdle")
-                            } else {
-                                alarmManager.setExactAndAllowWhileIdle(
-                                    AlarmManager.RTC_WAKEUP,
-                                    triggerTime,
-                                    pendingIntent
-                                )
-                                android.util.Log.d("NotificationScheduler", "Repeat alarm $index scheduled with setExactAndAllowWhileIdle")
-                            }
+            val reminderJson = reminderToJson(reminder)
+
+            times.forEach { (repeatIndex, triggerTime) ->
+                val intent = Intent(context, NotificationScheduler::class.java).apply {
+                    putExtra(EXTRA_REMINDER_TITLE, reminder.content)
+                    putExtra(EXTRA_REMINDER_CONTENT, reminder.content)
+                    putExtra(EXTRA_REMINDER_ID, reminder.id)
+                    putExtra(EXTRA_REMINDER_JSON, reminderJson)
+                    putExtra(EXTRA_TRIGGER_TYPE, "REPEAT_ALERT")
+                    putExtra(EXTRA_ENABLE_FLASH, true)
+                    putExtra(EXTRA_ENABLE_SOUND, true)
+                    putExtra(EXTRA_ENABLE_VIBRATION, true)
+                    putExtra(EXTRA_REPEAT_INDEX, repeatIndex)
+                    putExtra(EXTRA_REPEAT_TOTAL, count.coerceAtMost(ReminderDateUtils.MAX_ALERT_REPEATS))
+                }
+
+                val requestCode = "${reminder.id}_repeat_alert_$repeatIndex".hashCode()
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        if (!alarmManager.canScheduleExactAlarms()) {
+                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
                         } else {
-                            alarmManager.setExact(
-                                AlarmManager.RTC_WAKEUP,
-                                triggerTime,
-                                pendingIntent
-                            )
-                            android.util.Log.d("NotificationScheduler", "Repeat alarm $index scheduled with setExact")
+                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
                         }
-                    } catch (e: Exception) {
-                        android.util.Log.e("NotificationScheduler", "Failed to schedule repeat alarm $index: ${e.message}")
+                    } else {
+                        alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
                     }
-                } else {
-                    android.util.Log.d("NotificationScheduler", "Skipping repeat occurrence $index - time is in the past")
+                    android.util.Log.d(
+                        "NotificationScheduler",
+                        "Repeat alert ${repeatIndex + 1} scheduled at ${java.util.Date(triggerTime)}"
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.e("NotificationScheduler", "Failed to schedule repeat alert ${repeatIndex + 1}: ${e.message}")
                 }
             }
         }
@@ -468,7 +478,39 @@ class NotificationScheduler : BroadcastReceiver() {
                 alarmManager.cancel(pendingIntent)
             }
 
+            // Cancel any pending repeat-alert alarms
+            for (i in 0..ReminderDateUtils.MAX_ALERT_REPEATS) {
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    "${reminderId}_repeat_alert_$i".hashCode(),
+                    Intent(context, NotificationScheduler::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                alarmManager.cancel(pendingIntent)
+            }
+
             android.util.Log.d("NotificationScheduler", "Cancelled all alarms for reminder ID: $reminderId")
+        }
+
+        /**
+         * Stops the repeating alert for [reminderId] from [fromIndex] onward.
+         * Called from the alarm screen's "STOP REPEATING" button.
+         */
+        fun cancelRepeatAlarms(context: Context, reminderId: Int, fromIndex: Int) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            for (i in fromIndex..ReminderDateUtils.MAX_ALERT_REPEATS) {
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    "${reminderId}_repeat_alert_$i".hashCode(),
+                    Intent(context, NotificationScheduler::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                alarmManager.cancel(pendingIntent)
+            }
+            android.util.Log.d(
+                "NotificationScheduler",
+                "Cancelled repeat alerts for reminder $reminderId from index $fromIndex"
+            )
         }
 
         private fun showNotification(context: Context, title: String, content: String, reminderId: Int) {
@@ -551,12 +593,14 @@ class NotificationScheduler : BroadcastReceiver() {
             }
         }
 
-        private fun launchAlarmActivity(context: Context, title: String, content: String, reminderId: Int, reminder: Reminder? = null) {
+        private fun launchAlarmActivity(context: Context, title: String, content: String, reminderId: Int, reminder: Reminder? = null, repeatIndex: Int = 0, repeatTotal: Int = 0) {
             try {
                 val intent = android.content.Intent(context, AlarmActivity::class.java).apply {
                     putExtra("alarm_title", title)
                     putExtra("alarm_content", content)
                     putExtra("reminder_id", reminderId)
+                    putExtra("repeat_index", repeatIndex)
+                    putExtra("repeat_total", repeatTotal)
                     // Pass alert level information
                     reminder?.let {
                         putExtra("alert_level", it.alertLevel)

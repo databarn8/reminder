@@ -233,7 +233,14 @@ data class RepeatPattern(
      * at the same time of day, until the due date. 0 = off.
      * Stored inside the repeatPattern JSON so no database migration is needed.
      */
-    val leadUpDays: Int = 0
+    val leadUpDays: Int = 0,
+    /**
+     * Repeating alert: after the first alert fires, repeat every
+     * [alertRepeatIntervalMinutes] minutes, for [alertRepeatCount] total alerts
+     * (including the first). 0 = off. Also stored in the repeatPattern JSON.
+     */
+    val alertRepeatIntervalMinutes: Int = 0,
+    val alertRepeatCount: Int = 0
 ) {
     companion object {
         fun fromJson(json: String): RepeatPattern {

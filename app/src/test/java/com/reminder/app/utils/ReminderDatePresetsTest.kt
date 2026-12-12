@@ -116,4 +116,44 @@ class ReminderDatePresetsTest {
         assertEquals(0, ReminderDateUtils.leadUpTimes(due, 0, now).size)
         assertEquals(0, ReminderDateUtils.leadUpTimes(due, -5, now).size)
     }
+
+    @Test
+    fun `repeat alert times follow the interval`() {
+        val first = 1_800_000_000_000L
+        val times = ReminderDateUtils.repeatAlertTimes(first, 5, 3, first - 1)
+        assertEquals(
+            listOf(1 to first + 5 * 60_000L, 2 to first + 10 * 60_000L),
+            times
+        )
+    }
+
+    @Test
+    fun `single alert has no repeats`() {
+        val first = 1_800_000_000_000L
+        assertEquals(0, ReminderDateUtils.repeatAlertTimes(first, 5, 1, 0).size)
+        assertEquals(0, ReminderDateUtils.repeatAlertTimes(first, 0, 5, 0).size)
+    }
+
+    @Test
+    fun `repeat alerts in the past are skipped`() {
+        val first = 1_800_000_000_000L
+        val times = ReminderDateUtils.repeatAlertTimes(first, 5, 5, first + 7 * 60_000L)
+        assertEquals(
+            listOf(
+                2 to first + 10 * 60_000L,
+                3 to first + 15 * 60_000L,
+                4 to first + 20 * 60_000L
+            ),
+            times
+        )
+    }
+
+    @Test
+    fun `repeat count is capped`() {
+        val first = 1_800_000_000_000L
+        assertEquals(
+            ReminderDateUtils.MAX_ALERT_REPEATS - 1,
+            ReminderDateUtils.repeatAlertTimes(first, 5, 999, 0).size
+        )
+    }
 }

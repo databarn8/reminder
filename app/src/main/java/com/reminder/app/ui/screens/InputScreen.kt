@@ -75,7 +75,6 @@ import com.reminder.app.data.Reminder
 import com.reminder.app.data.TriggerPoint
 import com.reminder.app.data.TriggerType
 import com.reminder.app.ui.components.SimplifiedAlertTimingSelector
-import com.reminder.app.ui.components.SimplifiedRepeatPatternSelector
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -2338,17 +2337,110 @@ fun InputScreen(
                         }
                     )
                     
-                    Spacer(modifier = Modifier.height(8.dp))
-                    
-                    // Simplified Repeat Pattern Selector
-                    SimplifiedRepeatPatternSelector(
-                        repeatPattern = repeatPattern,
-                        onRepeatPatternChange = { pattern ->
-                            repeatPattern = pattern
-                        }
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Repeating alert: fire N times, every X minutes
+                    Text(
+                        text = "🔁 Repeat alert",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
                     )
-                    
-                    Spacer(modifier = Modifier.height(8.dp))
+                    val repInterval = repeatPattern.alertRepeatIntervalMinutes
+                    val repCount = repeatPattern.alertRepeatCount.coerceAtLeast(2)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            listOf(0 to "Off", 5 to "5m", 10 to "10m"),
+                            listOf(15 to "15m", 30 to "30m", 60 to "1h")
+                        ).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowItems.forEach { (minutes, label) ->
+                                    FilterChip(
+                                        selected = repInterval == minutes,
+                                        onClick = {
+                                            repeatPattern = if (minutes == 0) {
+                                                repeatPattern.copy(
+                                                    alertRepeatIntervalMinutes = 0,
+                                                    alertRepeatCount = 0
+                                                )
+                                            } else {
+                                                repeatPattern.copy(
+                                                    alertRepeatIntervalMinutes = minutes,
+                                                    alertRepeatCount = repCount
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        label = {
+                                            Text(
+                                                label,
+                                                fontSize = 11.sp,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (repInterval > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Times", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(
+                                onClick = {
+                                    repeatPattern = repeatPattern.copy(
+                                        alertRepeatCount = (repCount - 1).coerceAtLeast(2)
+                                    )
+                                },
+                                modifier = Modifier.height(32.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                            ) { Text("−", fontSize = 14.sp) }
+                            Text(
+                                "$repCount",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    repeatPattern = repeatPattern.copy(
+                                        alertRepeatCount = (repCount + 1)
+                                            .coerceAtMost(ReminderDateUtils.MAX_ALERT_REPEATS)
+                                    )
+                                },
+                                modifier = Modifier.height(32.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                            ) { Text("+", fontSize = 14.sp) }
+                        }
+
+                        // Preview: first alert plus every repeat
+                        val dueMs = java.time.LocalDateTime.of(selectedDate, selectedTime)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .toInstant()
+                            .toEpochMilli()
+                        val firstMs = selectedTriggerPoint?.calculateTriggerTime(dueMs) ?: dueMs
+                        val alertTimes = ReminderDateUtils.repeatAlertTimes(firstMs, repInterval, repCount)
+                        val zone = java.time.ZoneId.systemDefault()
+                        val preview = (listOf(firstMs) + alertTimes.map { it.second })
+                            .joinToString(" · ") {
+                                ReminderDateUtils.time(
+                                    java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalTime()
+                                )
+                            }
+                        Text(
+                            text = "$repCount alerts: $preview",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
                     
                     // Alert Settings Summary (Compact)
                     Card(

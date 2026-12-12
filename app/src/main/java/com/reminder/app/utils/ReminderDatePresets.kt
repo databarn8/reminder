@@ -37,6 +37,9 @@ object ReminderDateUtils {
     /** Upper bound so a single reminder cannot flood AlarmManager. */
     const val MAX_LEAD_UP_DAYS: Int = 60
 
+    /** Maximum number of alert fires (first alert + repeats). */
+    const val MAX_ALERT_REPEATS: Int = 20
+
     private val LONG_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
     private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 
@@ -84,5 +87,24 @@ object ReminderDateUtils {
             .map { k -> k to due.minusDays(k.toLong()) }
             .filter { (_, time) -> time.isAfter(now) }
             .sortedBy { (_, time) -> time }
+    }
+
+    /**
+     * Repeat-alert trigger times after the first alert: every [intervalMinutes]
+     * minutes, for [count] total alerts (including the first). Times already in
+     * the past are skipped. Each pair is (alertIndex, triggerMs) where the first
+     * alert is index 0.
+     */
+    fun repeatAlertTimes(
+        firstTriggerMs: Long,
+        intervalMinutes: Int,
+        count: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<Pair<Int, Long>> {
+        if (intervalMinutes <= 0 || count <= 1) return emptyList()
+        val capped = count.coerceAtMost(MAX_ALERT_REPEATS)
+        return (1 until capped)
+            .map { i -> i to firstTriggerMs + i * intervalMinutes * 60_000L }
+            .filter { (_, triggerMs) -> triggerMs > nowMs }
     }
 }

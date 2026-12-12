@@ -144,6 +144,10 @@ class AlarmActivity : ComponentActivity() {
         } catch (e: Exception) {
             AlertLevel.LOW
         }
+
+        val reminderId = intent.getIntExtra("reminder_id", -1)
+        val repeatIndex = intent.getIntExtra("repeat_index", 0)
+        val repeatTotal = intent.getIntExtra("repeat_total", 0)
         
         // Check if this is a test sound stop request
         val isTestSoundStop = intent.getBooleanExtra("TEST_SOUND_STOP", false)
@@ -184,7 +188,10 @@ class AlarmActivity : ComponentActivity() {
                         stopAlarmSoundOnly()
                     },
                     alarmCount = alarmCount,
-                    maxAlarms = maxAlarms
+                    maxAlarms = maxAlarms,
+                    repeatIndex = repeatIndex,
+                    repeatTotal = repeatTotal,
+                    onStopRepeating = { stopRepeatingAlerts(reminderId, repeatIndex) }
                 )
             }
         }
@@ -525,6 +532,16 @@ class AlarmActivity : ComponentActivity() {
         // Finish activity
         finish()
     }
+
+    /** Cancels the remaining repeats for this reminder ("STOP REPEATING"). */
+    private fun stopRepeatingAlerts(reminderId: Int, currentIndex: Int) {
+        if (reminderId < 0) return
+        NotificationScheduler.cancelRepeatAlarms(this, reminderId, currentIndex + 1)
+        android.util.Log.d(
+            "AlarmActivity",
+            "Stopped repeating alerts for reminder $reminderId from index ${currentIndex + 1}"
+        )
+    }
     
     override fun onDestroy() {
         super.onDestroy()
@@ -554,10 +571,15 @@ fun AlarmScreen(
     onDismiss: () -> Unit,
     onStopSound: () -> Unit,
     alarmCount: Int,
-    maxAlarms: Int
+    maxAlarms: Int,
+    repeatIndex: Int = 0,
+    repeatTotal: Int = 0,
+    onStopRepeating: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
+    var repeatsStopped by remember { mutableStateOf(false) }
+    val repeatRemaining = if (repeatsStopped) 0 else (repeatTotal - (repeatIndex + 1)).coerceAtLeast(0)
     
     // Sound times will come from alertConfig.sound.repeatCount, not global preferences
     var soundTimes by remember { mutableStateOf(alertConfig.sound.repeatCount) }
@@ -682,7 +704,35 @@ fun AlarmScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                
+
+                // Repeating alert status and stop control
+                if (repeatTotal > 1) {
+                    Text(
+                        text = if (repeatRemaining > 0) {
+                            "Alert ${repeatIndex + 1} of $repeatTotal · $repeatRemaining more to come"
+                        } else {
+                            "Alert ${repeatIndex + 1} of $repeatTotal · repeats stopped"
+                        },
+                        fontSize = 13.sp,
+                        color = Color.Gray,
+                        textAlign = TextAlign.Center
+                    )
+                    if (repeatRemaining > 0) {
+                        OutlinedButton(
+                            onClick = {
+                                onStopRepeating()
+                                repeatsStopped = true
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Black)
+                        ) {
+                            Text("STOP REPEATING", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
                 // Stop Sound Only button (for when user wants to stop sound but keep alarm visible)
                 Button(
                     onClick = {
