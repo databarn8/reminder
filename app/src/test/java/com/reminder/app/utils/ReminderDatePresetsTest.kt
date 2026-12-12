@@ -1,0 +1,104 @@
+package com.reminder.app.utils
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+
+class ReminderDatePresetsTest {
+
+    private val today: LocalDate = LocalDate.of(2026, 12, 11) // Friday
+
+    @Test
+    fun `preset offsets from a fixed today`() {
+        assertEquals(LocalDate.of(2026, 12, 18), DatePreset.ONE_WEEK.dateFrom(today))
+        assertEquals(LocalDate.of(2026, 12, 25), DatePreset.TWO_WEEKS.dateFrom(today))
+        assertEquals(LocalDate.of(2027, 1, 11), DatePreset.ONE_MONTH.dateFrom(today))
+        assertEquals(LocalDate.of(2027, 2, 11), DatePreset.TWO_MONTHS.dateFrom(today))
+        assertEquals(LocalDate.of(2027, 3, 11), DatePreset.NINETY_DAYS.dateFrom(today))
+        assertEquals(LocalDate.of(2027, 6, 19), DatePreset.ONE_NINETY_DAYS.dateFrom(today))
+        assertEquals(LocalDate.of(2027, 12, 11), DatePreset.ONE_YEAR.dateFrom(today))
+    }
+
+    @Test
+    fun `day based presets are exact day counts`() {
+        assertEquals(today.plusDays(7), DatePreset.ONE_WEEK.dateFrom(today))
+        assertEquals(today.plusDays(14), DatePreset.TWO_WEEKS.dateFrom(today))
+        assertEquals(today.plusDays(90), DatePreset.NINETY_DAYS.dateFrom(today))
+        assertEquals(today.plusDays(190), DatePreset.ONE_NINETY_DAYS.dateFrom(today))
+    }
+
+    @Test
+    fun `month preset clamps at month end`() {
+        assertEquals(
+            LocalDate.of(2026, 2, 28),
+            DatePreset.ONE_MONTH.dateFrom(LocalDate.of(2026, 1, 31))
+        )
+        assertEquals(
+            LocalDate.of(2026, 4, 30),
+            DatePreset.ONE_MONTH.dateFrom(LocalDate.of(2026, 3, 31))
+        )
+    }
+
+    @Test
+    fun `year preset clamps leap day`() {
+        assertEquals(
+            LocalDate.of(2029, 2, 28),
+            DatePreset.ONE_YEAR.dateFrom(LocalDate.of(2028, 2, 29))
+        )
+    }
+
+    @Test
+    fun `one year plus nine days reaches 2027-12-20`() {
+        val oneYear = DatePreset.ONE_YEAR.dateFrom(today)
+        val adjusted = ReminderDateUtils.shiftDays(oneYear, 9)
+        assertEquals(LocalDate.of(2027, 12, 20), adjusted)
+        assertEquals("Mon, Dec 20, 2027", ReminderDateUtils.longDate(adjusted))
+        assertEquals("in 374 days", ReminderDateUtils.relativeLabel(adjusted, today))
+    }
+
+    @Test
+    fun `day label is unambiguous beyond tomorrow`() {
+        assertEquals("Today", ReminderDateUtils.dayLabel(today, today))
+        assertEquals("Tomorrow", ReminderDateUtils.dayLabel(today.plusDays(1), today))
+        assertEquals("Fri, Dec 18, 2026", ReminderDateUtils.dayLabel(today.plusDays(7), today))
+        assertEquals("Mon, Dec 20, 2027", ReminderDateUtils.dayLabel(today.plusDays(374), today))
+    }
+
+    @Test
+    fun `matching preset highlights only the exact date`() {
+        assertEquals(DatePreset.ONE_WEEK, ReminderDateUtils.matchingPreset(today.plusDays(7), today))
+        assertEquals(DatePreset.ONE_YEAR, ReminderDateUtils.matchingPreset(today.plusYears(1), today))
+        assertNull(ReminderDateUtils.matchingPreset(today.plusDays(3), today))
+    }
+
+    @Test
+    fun `minute shift rolls into the next day`() {
+        val result = ReminderDateUtils.shiftMinutes(
+            LocalDate.of(2026, 12, 31),
+            LocalTime.of(23, 45),
+            30
+        )
+        assertEquals(LocalDate.of(2027, 1, 1), result.toLocalDate())
+        assertEquals(LocalTime.of(0, 15), result.toLocalTime())
+    }
+
+    @Test
+    fun `minute shift rolls back into the previous day`() {
+        val result = ReminderDateUtils.shiftMinutes(
+            LocalDate.of(2027, 1, 1),
+            LocalTime.of(0, 10),
+            -30
+        )
+        assertEquals(LocalDate.of(2026, 12, 31), result.toLocalDate())
+        assertEquals(LocalTime.of(23, 40), result.toLocalTime())
+    }
+
+    @Test
+    fun `time format matches app convention`() {
+        assertEquals("12:00 PM", ReminderDateUtils.time(LocalTime.NOON))
+        assertEquals("9:05 AM", ReminderDateUtils.time(LocalTime.of(9, 5)))
+        assertEquals("11:59 PM", ReminderDateUtils.time(LocalTime.of(23, 59)))
+    }
+}

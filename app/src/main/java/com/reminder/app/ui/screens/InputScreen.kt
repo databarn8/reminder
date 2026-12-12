@@ -3,6 +3,7 @@ package com.reminder.app.ui.screens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -56,6 +57,8 @@ import android.util.Log
 import com.reminder.app.utils.SpeechManager
 import com.reminder.app.utils.SmartVoiceProcessor
 import com.reminder.app.utils.FileManager
+import com.reminder.app.utils.DatePreset
+import com.reminder.app.utils.ReminderDateUtils
 import com.reminder.app.viewmodel.ReminderViewModel
 import com.reminder.app.MainActivity
 import com.reminder.app.ui.components.FileAttachmentComponent
@@ -1190,13 +1193,22 @@ fun InputScreen(
     var selectedTriggerPoint by remember { mutableStateOf<TriggerPoint?>(TriggerPoint(TriggerType.AT_DUE_TIME)) }
     
     // Enhanced date/time state
-    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
+    // New reminders default to one week out; editing restores the stored date below
+    var selectedDate by remember {
+        mutableStateOf(
+            if (reminderId == null) DatePreset.ONE_WEEK.dateFrom(LocalDate.now()) else LocalDate.now()
+        )
+    }
     var selectedTime by remember { mutableStateOf(LocalTime.now().plusMinutes(15)) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showTimeSuggestions by remember { mutableStateOf(false) }
-    var whenDay by remember { mutableStateOf("") }
-    var whenTime by remember { mutableStateOf("") }
+    var whenDay by remember {
+        mutableStateOf(if (reminderId == null) ReminderDateUtils.dayLabel(selectedDate) else "")
+    }
+    var whenTime by remember {
+        mutableStateOf(if (reminderId == null) ReminderDateUtils.time(selectedTime) else "")
+    }
     var focusTimeField by remember { mutableStateOf(false) }
     
     // Common time suggestions
@@ -1214,7 +1226,41 @@ fun InputScreen(
         5 to "Medium", 6 to "Medium-High", 7 to "High-Medium", 
         8 to "High", 9 to "Very High", 10 to "Urgent"
     )
-    
+
+    // ---- Long-range date helpers (presets + fine adjustment) ----------------
+    fun applyDayLabel(newDate: LocalDate) {
+        whenDay = ReminderDateUtils.dayLabel(newDate)
+        if (content.isNotBlank()) {
+            val updated = updateContentDay(content, whenDay)
+            if (updated != content) content = updated
+        }
+    }
+
+    fun applyPreset(preset: DatePreset) {
+        selectedDate = preset.dateFrom(LocalDate.now())
+        whenTime = ReminderDateUtils.time(selectedTime)
+        applyDayLabel(selectedDate)
+    }
+
+    fun shiftDays(days: Long) {
+        selectedDate = ReminderDateUtils.shiftDays(selectedDate, days)
+        whenTime = ReminderDateUtils.time(selectedTime)
+        applyDayLabel(selectedDate)
+    }
+
+    fun shiftMinutes(minutes: Long) {
+        val shifted = ReminderDateUtils.shiftMinutes(selectedDate, selectedTime, minutes)
+        selectedDate = shifted.toLocalDate()
+        selectedTime = shifted.toLocalTime()
+        whenDay = ReminderDateUtils.dayLabel(selectedDate)
+        whenTime = ReminderDateUtils.time(selectedTime)
+        if (content.isNotBlank()) {
+            val updated = updateContentDay(content, whenDay)
+            if (updated != content) content = updated
+        }
+    }
+    // ------------------------------------------------------------------------
+
     // Function to parse file attachments from content is now in SimpleFilePicker.kt
     // Using parseFileAttachmentsFromContent from SimpleFilePicker
     
@@ -1558,14 +1604,10 @@ fun InputScreen(
                                 
                                 // Only update whenDay and whenTime if they are empty (preserve user input)
                                 if (whenDay.isBlank()) {
-                                    whenDay = when {
-                                        selectedDate == LocalDate.now() -> "Today"
-                                        selectedDate == LocalDate.now().plusDays(1) -> "Tomorrow"
-                                        else -> selectedDate.format(DateTimeFormatter.ofPattern("EEEE"))
-                                    }
+                                    whenDay = ReminderDateUtils.dayLabel(selectedDate)
                                 }
                                 if (whenTime.isBlank()) {
-                                    whenTime = selectedTime.format(DateTimeFormatter.ofPattern("h:mm a"))
+                                    whenTime = ReminderDateUtils.time(selectedTime)
                                 }
                                 
                                 // Store the selected trigger point in the reminder (will be used in notification scheduling)
@@ -1868,8 +1910,13 @@ fun InputScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = if (whenDay.isNotBlank()) whenDay else selectedDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
+                                    text = ReminderDateUtils.longDate(selectedDate),
                                     style = MaterialTheme.typography.bodyLarge
+                                )
+                                Text(
+                                    text = ReminderDateUtils.relativeLabel(selectedDate),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Icon(
@@ -1879,9 +1926,33 @@ fun InputScreen(
                             )
                         }
                     }
-                    
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Quick long-range presets
+                    Text(
+                        text = "⏩ Quick set",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        DatePreset.values().forEach { preset ->
+                            FilterChip(
+                                selected = ReminderDateUtils.matchingPreset(selectedDate) == preset,
+                                onClick = { applyPreset(preset) },
+                                label = { Text(preset.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(8.dp))
-                    
+
                     // Modern Time Picker
                     OutlinedCard(
                         modifier = Modifier
@@ -1916,9 +1987,68 @@ fun InputScreen(
                             )
                         }
                     }
-                    
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Fine adjustment: acts on the currently selected date/time
+                    Text(
+                        text = "🎚 Adjust",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Days",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(-7L to "−7d", -1L to "−1d", 1L to "+1d", 7L to "+7d").forEach { (delta, label) ->
+                            OutlinedButton(
+                                onClick = { shiftDays(delta) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) {
+                                Text(label, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(-60L to "−1h", -15L to "−15m", 15L to "+15m", 60L to "+1h").forEach { (delta, label) ->
+                            OutlinedButton(
+                                onClick = { shiftMinutes(delta) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) {
+                                Text(label, fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Text(
+                            text = "→ ${ReminderDateUtils.longDate(selectedDate)} · ${ReminderDateUtils.time(selectedTime)}\n${ReminderDateUtils.relativeLabel(selectedDate)}",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(8.dp))
-                    
+
                     // Quick Time Suggestions - Using Card instead of TextField to avoid keyboard
                     Card(
                         modifier = Modifier
@@ -2320,11 +2450,7 @@ fun InputScreen(
             onDateSelected = { date ->
                 selectedDate = date
                 // Always update whenDay when date is changed to reflect the new selection
-                val newDay = when {
-                    date == LocalDate.now() -> "Today"
-                    date == LocalDate.now().plusDays(1) -> "Tomorrow"
-                    else -> date.format(DateTimeFormatter.ofPattern("EEEE"))
-                }
+                val newDay = ReminderDateUtils.dayLabel(date)
                 whenDay = newDay
                 
                 // Update content field to replace day references
@@ -2348,7 +2474,7 @@ fun InputScreen(
             onTimeSelected = { time ->
                 selectedTime = time
                 // Always update whenTime to reflect the selected time
-                whenTime = time.format(DateTimeFormatter.ofPattern("h:mm a"))
+                whenTime = ReminderDateUtils.time(time)
             },
             onDismiss = { showTimePicker = false }
         )
