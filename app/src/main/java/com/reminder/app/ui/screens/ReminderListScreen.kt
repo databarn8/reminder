@@ -18,8 +18,12 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
+import com.reminder.app.utils.AttachmentLocation
+import com.reminder.app.utils.MapLauncher
+import com.reminder.app.ui.components.cleanContentForDisplay
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -79,6 +83,7 @@ fun ReminderListScreen(
     onAddReminder: () -> Unit,
     onReminderClick: (Reminder) -> Unit,
     onEditClick: (Reminder) -> Unit,
+    onCloneClick: (Reminder) -> Unit = {},
     onCalendarClick: () -> Unit = {},
     onEmailClick: (Reminder) -> Unit = {},
     onEmailSettingsClick: () -> Unit = {},
@@ -304,6 +309,7 @@ fun ReminderListScreen(
                             reminder = reminder,
                             onClick = { onReminderClick(reminder) },
                             onEditClick = { onEditClick(reminder) },
+                            onCloneClick = { onCloneClick(reminder) },
                             onDeleteClick = { viewModel.deleteReminder(reminder) },
                             onArchiveClick = { viewModel.archiveReminder(reminder.id) },
                             onEmailClick = { onEmailClick(reminder) },
@@ -330,6 +336,7 @@ fun ReminderCard(
     reminder: Reminder,
     onClick: () -> Unit,
     onEditClick: () -> Unit,
+    onCloneClick: () -> Unit = {},
     onDeleteClick: () -> Unit,
     onArchiveClick: () -> Unit = {},
     onEmailClick: () -> Unit,
@@ -339,6 +346,7 @@ fun ReminderCard(
     val context = LocalContext.current
     val dateFormat = SimpleDateFormat("MMM dd, yyyy 'at' hh:mm a", Locale.getDefault())
     var showSavedConfirmation by remember { mutableStateOf(false) }
+    val savedLocation = remember(reminder.content) { AttachmentLocation.parse(reminder.content) }
     
     Card(
         modifier = Modifier
@@ -369,6 +377,26 @@ fun ReminderCard(
                     modifier = Modifier.wrapContentWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (savedLocation != null) {
+                        IconButton(
+                            onClick = {
+                                MapLauncher.walkTo(
+                                    context,
+                                    savedLocation.first,
+                                    savedLocation.second,
+                                    reminder.content.take(40)
+                                )
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocationOn,
+                                contentDescription = "Walk to saved location",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onEmailClick,
                         modifier = Modifier.size(28.dp)
@@ -452,6 +480,17 @@ fun ReminderCard(
                         )
                     }
                     
+                    IconButton(
+                        onClick = onCloneClick,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Clone",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     IconButton(
                         onClick = onEditClick,
                         modifier = Modifier.size(28.dp)

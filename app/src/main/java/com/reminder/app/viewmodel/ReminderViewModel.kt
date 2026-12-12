@@ -64,6 +64,34 @@ class ReminderViewModel(
         }
     }
 
+    /**
+     * Creates a copy of [source] as a new reminder and reports the new id,
+     * so the UI can open the editor on the copy.
+     */
+    fun cloneReminder(source: Reminder, onCreated: (Int) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val copy = source.copy(
+                    id = 0,
+                    createdAt = System.currentTimeMillis(),
+                    isArchived = false,
+                    archivedDate = null,
+                    isDeleted = false,
+                    deletedDate = null,
+                    isCompleted = false,
+                    completedDate = null,
+                    completionNotes = null
+                )
+                val newId = repository.insertReminder(copy)
+                val created = copy.copy(id = newId.toInt())
+                NotificationScheduler.scheduleReminder(application, created)
+                onCreated(newId.toInt())
+            } catch (e: Exception) {
+                android.util.Log.e("ReminderViewModel", "Clone failed: ${e.message}")
+            }
+        }
+    }
+
     fun updateReminder(reminder: Reminder) {
         viewModelScope.launch {
             try {

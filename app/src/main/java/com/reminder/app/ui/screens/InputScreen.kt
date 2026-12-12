@@ -49,14 +49,25 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
+import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.speech.RecognizerIntent
 import android.util.Log
 import com.reminder.app.utils.SpeechManager
 import com.reminder.app.utils.SmartVoiceProcessor
 import com.reminder.app.utils.FileManager
+import com.reminder.app.utils.AttachmentLocation
+import com.reminder.app.utils.MapLauncher
 import com.reminder.app.utils.DatePreset
 import com.reminder.app.utils.ReminderDateUtils
 import com.reminder.app.viewmodel.ReminderViewModel
@@ -1127,6 +1138,72 @@ fun InputScreen(
         }
     }
     
+    // ---- Location capture for photos --------------------------------------
+    fun applyCapturedLocation(latitude: Double, longitude: Double) {
+        val withoutLocation = AttachmentLocation.strip(content)
+        val locationLine = AttachmentLocation.format(latitude, longitude)
+        content = if (withoutLocation.isBlank()) locationLine else "$withoutLocation\n\n$locationLine"
+    }
+
+    fun requestLocationCapture() {
+        val locationManager = context.getSystemService(android.content.Context.LOCATION_SERVICE) as LocationManager
+        val lastKnown = try {
+            locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+        } catch (e: SecurityException) {
+            null
+        }
+        if (lastKnown != null) {
+            applyCapturedLocation(lastKnown.latitude, lastKnown.longitude)
+            return
+        }
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                applyCapturedLocation(location.latitude, location.longitude)
+                try { locationManager.removeUpdates(this) } catch (_: Exception) {}
+            }
+            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+
+        try {
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER, 0L, 0f, listener, Looper.getMainLooper()
+                )
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(
+                    LocationManager.NETWORK_PROVIDER, 0L, 0f, listener, Looper.getMainLooper()
+                )
+            }
+        } catch (e: SecurityException) {
+            Log.e("InputScreen", "Location permission missing: ${e.message}")
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) requestLocationCapture()
+    }
+
+    fun captureLocationForPhoto() {
+        val fineGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (fineGranted || coarseGranted) {
+            requestLocationCapture()
+        } else {
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
     fun handleFileMenuAction(action: String) {
         when (action) {
             "new" -> {
@@ -1873,8 +1950,46 @@ fun InputScreen(
                         attachedFiles = attachedFiles,
                         onFilesSelected = { newFiles -> handleFilesSelected(newFiles) },
                         onFileClick = { fileUri -> handleFileClick(fileUri) },
-                        onFileRemove = { index -> handleFileRemove(index) }
+                        onFileRemove = { index -> handleFileRemove(index) },
+                        onPhotoCaptured = { captureLocationForPhoto() }
                     )
+
+                    val savedLocation = AttachmentLocation.parse(content)
+                    if (savedLocation != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    MapLauncher.walkTo(
+                                        context,
+                                        savedLocation.first,
+                                        savedLocation.second,
+                                        "Reminder"
+                                    )
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "📍 Location saved",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "🧭 Walk to it",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                     
                     Spacer(modifier = Modifier.height(8.dp))
                     

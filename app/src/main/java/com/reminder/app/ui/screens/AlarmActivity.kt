@@ -41,6 +41,8 @@ import com.reminder.app.utils.ScreenFlashManager
 import com.reminder.app.data.Reminder
 import com.reminder.app.utils.NotificationScheduler
 import com.reminder.app.utils.MeetingModeManager
+import com.reminder.app.utils.AttachmentLocation
+import com.reminder.app.utils.MapLauncher
 import com.reminder.app.R
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
@@ -689,6 +691,27 @@ fun AlarmScreen(
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
                 
+                // Walk to a location captured with a photo, if present
+                val savedLocation = remember(content) { AttachmentLocation.parse(content) }
+                if (savedLocation != null) {
+                    OutlinedButton(
+                        onClick = {
+                            MapLauncher.walkTo(
+                                context,
+                                savedLocation.first,
+                                savedLocation.second,
+                                title
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Black)
+                    ) {
+                        Text("🧭 WALK TO IT", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
                 // Dismiss button
                 Button(
                     onClick = onDismiss,

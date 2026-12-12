@@ -235,6 +235,11 @@ class MainActivity : ComponentActivity() {
                                 onEditClick = { reminder ->
                                     navController.navigate("input_screen?reminderId=${reminder.id}")
                                 },
+                                onCloneClick = { reminder ->
+                                    viewModel.cloneReminder(reminder) { newId ->
+                                        navController.navigate("input_screen?reminderId=$newId")
+                                    }
+                                },
                                 onCalendarClick = {
                                     android.util.Log.d("CalendarTest", "Calendar button clicked!")
                                     navController.navigate("calendar")
