@@ -1,12 +1,10 @@
 package com.reminder.app
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +33,8 @@ import com.reminder.app.ui.theme.ReminderAppTheme
 import com.reminder.app.utils.EnhancedEmailService
 import com.reminder.app.utils.GoogleSignInHelper
 import com.reminder.app.utils.NotificationScheduler
+import com.reminder.app.utils.ReminderDateUtils
+import com.reminder.app.utils.VoiceDateTimeParser
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.ActivityResultLauncher
 import com.reminder.app.utils.ScreenFlashManager
@@ -497,11 +497,27 @@ class MainActivity : ComponentActivity() {
     }
     
     private fun createReminderFromVoice(text: String) {
+        // Assistant / "take a note" / share: there is no editor to confirm in, so
+        // read the spoken schedule here. A time without a date that has already
+        // passed rolls to tomorrow, because a past alarm is never scheduled.
+        val now = java.time.LocalDateTime.now()
+        val schedule = VoiceDateTimeParser.parse(text, now)
+        var date = schedule.date ?: now.toLocalDate()
+        var time = schedule.time ?: now.toLocalTime().plusMinutes(15)
+        var due = java.time.LocalDateTime.of(date, time)
+        if (!due.isAfter(now)) {
+            date = date.plusDays(1)
+            due = java.time.LocalDateTime.of(date, time)
+        }
+
         val reminder = Reminder(
             content = text,
             category = "Personal",
             importance = 5,
-            reminderTime = System.currentTimeMillis() + 15 * 60 * 1000, // 15 minutes from now
+            reminderTime = due.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            whenDay = ReminderDateUtils.dayLabel(date),
+            whenTime = ReminderDateUtils.time(time),
+            voiceInput = text,
             repeatType = "none",
             repeatInterval = 1
         )
@@ -523,20 +539,9 @@ class MainActivity : ComponentActivity() {
         
         // Handle speech manager results
         speechManager.handleActivityResult(requestCode, resultCode, data)
-        
-        // Handle keyboard voice input results
-        if (requestCode == 1002 && resultCode == Activity.RESULT_OK && data != null) {
-            val matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            if (!matches.isNullOrEmpty()) {
-                // Navigate to input screen with the voice result
-                val intent = Intent(this, MainActivity::class.java).apply {
-                    putExtra("voice_input", matches[0])
-                    action = "com.reminder.app.VOICE_INPUT"
-                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                startActivity(intent)
-            }
-        }
+        // The editor owns the system speech dialog now (rememberLauncherForActivityResult),
+        // so a recognised phrase fills the text box and its date/time are parsed there.
+        // There is deliberately no request code here that saves a reminder at now + 15 min.
     }
     
     private fun launchGpsTownApp() {

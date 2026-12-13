@@ -10,6 +10,7 @@ import com.reminder.app.utils.NotificationScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 class ReminderViewModel(
@@ -34,9 +35,15 @@ class ReminderViewModel(
 
     private fun loadReminders() {
         viewModelScope.launch {
-            repository.getAllReminders().collect { reminderList ->
-                _reminders.value = reminderList
-            }
+            repository.getAllReminders()
+                .catch { error ->
+                    android.util.Log.e("ReminderViewModel", "Reminder list failed to load", error)
+                    _errorMessage.value = "Could not load reminders: ${error.message}"
+                }
+                .collect { reminderList ->
+                    android.util.Log.d("ReminderViewModel", "Loaded ${reminderList.size} reminders for the list")
+                    _reminders.value = reminderList
+                }
         }
     }
     

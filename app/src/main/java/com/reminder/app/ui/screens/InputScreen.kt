@@ -70,6 +70,7 @@ import com.reminder.app.utils.AttachmentLocation
 import com.reminder.app.utils.MapLauncher
 import com.reminder.app.utils.DatePreset
 import com.reminder.app.utils.ReminderDateUtils
+import com.reminder.app.utils.VoiceDateTimeParser
 import com.reminder.app.viewmodel.ReminderViewModel
 import com.reminder.app.MainActivity
 import com.reminder.app.ui.components.FileAttachmentComponent
@@ -151,47 +152,9 @@ fun extractTime(text: String): String {
 }
 
 fun extractDay(text: String): String {
-    // Only return day-related strings if they're explicitly mentioned as separate words
-    // Use word boundaries to avoid false positives
-    val words = text.lowercase().split(Regex("\\s+"))
-    
-    return when {
-        words.contains("today") && !words.contains("tomorrow") -> "Today"
-        words.contains("tomorrow") -> "Tomorrow"
-        words.contains("monday") -> "Monday"
-        words.contains("tuesday") -> "Tuesday"
-        words.contains("wednesday") -> "Wednesday"
-        words.contains("thursday") -> "Thursday"
-        words.contains("friday") -> "Friday"
-        words.contains("saturday") -> "Saturday"
-        words.contains("sunday") -> "Sunday"
-        words.contains("next") && words.contains("week") -> "Next Week"
-        else -> ""
-    }
-}
-
-fun extractTimeOnly(text: String): String {
-    val timePatterns = listOf(
-        Regex("(\\d{1,2})\\s*[:\\.]?\\s*\\d{0,2}\\s*(a\\.?m\\.?|p\\.?m\\.?)", RegexOption.IGNORE_CASE),
-        Regex("(\\d{1,2})\\s*(am|pm)", RegexOption.IGNORE_CASE),
-        Regex("(\\d{1,2}):(\\d{2})\\s*(am|pm)", RegexOption.IGNORE_CASE),
-        Regex("(\\d{1,2})\\s*o'clock", RegexOption.IGNORE_CASE)
-    )
-    
-    for (pattern in timePatterns) {
-        val match = pattern.find(text)
-        if (match != null) {
-            val timeText = match.value.lowercase()
-                .replace(".", "")
-                .replace(" ", "")
-                .trim()
-            Log.d("TimeExtraction", "Found time: '$timeText' in text: '$text'")
-            return timeText
-        }
-    }
-    
-    Log.d("TimeExtraction", "No time found in text: '$text'")
-    return ""
+    // Kept for callers that only want a human label; scheduling decisions are
+    // owned by VoiceDateTimeParser so a day word and a date cannot disagree.
+    return VoiceDateTimeParser.parse(text).dateSource?.replaceFirstChar { it.titlecase() } ?: ""
 }
 
 fun extractPriority(text: String): String {
@@ -286,14 +249,6 @@ fun getDaysUntilDayOfWeek(targetDay: Int): Int {
 }
 
 // Helper function to get the next occurrence of a specific weekday
-fun getNextWeekday(today: LocalDate, targetDay: java.time.DayOfWeek): LocalDate {
-    var current = today
-    while (current.dayOfWeek != targetDay) {
-        current = current.plusDays(1)
-    }
-    return current
-}
-
 // Helper function to get interval unit for repeat type
 fun getIntervalUnit(type: RepeatType): String {
     return when (type) {
@@ -1120,7 +1075,24 @@ fun InputScreen(
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
     }
-    
+
+    // The system speech dialog returns into this launcher, so the spoken text
+    // lands in the text box and goes through the same parser as typing. It must
+    // NOT be handed to MainActivity's old 1002 path, which saved a reminder at
+    // now + 15 minutes and ignored every spoken date and time.
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                content = mergeUserText(spoken)
+            }
+        }
+    }
+
     // Function to handle file selection
     fun handleFilesSelected(newFiles: List<Attachment>) {
         attachedFiles = newFiles
@@ -1330,6 +1302,8 @@ fun InputScreen(
     var whenTime by remember {
         mutableStateOf(if (reminderId == null) ReminderDateUtils.time(selectedTime) else "")
     }
+    // Set when the parser had to assume a clock time, so the guess is visible.
+    var parsedTimeNote by remember { mutableStateOf<String?>(null) }
     // Extra daily reminders in the N days before the due date (0 = off)
     var leadUpDays by remember { mutableStateOf(0) }
     var focusTimeField by remember { mutableStateOf(false) }
@@ -1542,10 +1516,11 @@ fun InputScreen(
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "What do you need to remember?")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
-            
-            (context as? Activity)?.startActivityForResult(intent, 1002)
+            voiceLauncher.launch(intent)
         } catch (e: Exception) {
-            Log.e("InputScreen", "Error launching keyboard voice input: ${e.message}")
+            Log.e("InputScreen", "System speech dialog unavailable, using in-app recogniser: ${e.message}")
+            speechManager.restartSpeechRecognizer()
+            speechManager.startListening()
         }
     }
     
@@ -1562,71 +1537,35 @@ fun InputScreen(
                     val processedCategory = extractCategory(content)
                     val processedTime = extractTime(content)
                     val processedPriority = extractPriority(content)
-                    
-                    // Extract day and time separately
-                    val extractedDay = extractDay(content)
-                    val extractedTime = extractTimeOnly(content)
-                    
-                    // Always update day and time fields when detected in message
-                    // But preserve user input if they've manually set different values
-                    if (extractedDay.isNotBlank()) {
-                        // Only update if detected day is different from current
-                        if (whenDay != extractedDay) {
-                            whenDay = extractedDay
-                            Log.d("InputScreen", "Updated whenDay from '$whenDay' to '$extractedDay' based on message content")
-                            
-                            // Also update selectedDate to match the new day
-                            val newDate = when (extractedDay) {
-                                "Today" -> LocalDate.now()
-                                "Tomorrow" -> LocalDate.now().plusDays(1)
-                                "Monday" -> getNextWeekday(LocalDate.now(), java.time.DayOfWeek.MONDAY)
-                                "Tuesday" -> getNextWeekday(LocalDate.now(), java.time.DayOfWeek.TUESDAY)
-                                "Wednesday" -> getNextWeekday(LocalDate.now(), java.time.DayOfWeek.WEDNESDAY)
-                                "Thursday" -> getNextWeekday(LocalDate.now(), java.time.DayOfWeek.THURSDAY)
-                                "Friday" -> getNextWeekday(LocalDate.now(), java.time.DayOfWeek.FRIDAY)
-                                "Saturday" -> getNextWeekday(LocalDate.now(), java.time.DayOfWeek.SATURDAY)
-                                "Sunday" -> getNextWeekday(LocalDate.now(), java.time.DayOfWeek.SUNDAY)
-                                else -> selectedDate // Keep current date if no match
-                            }
-                            selectedDate = newDate
-                            Log.d("InputScreen", "Updated selectedDate to '$newDate' based on extractedDay='$extractedDay'")
+
+                    // One parser owns the spoken day and clock time.
+                    val schedule = VoiceDateTimeParser.parse(content)
+
+                    if (schedule.date != null) {
+                        val newDay = ReminderDateUtils.dayLabel(schedule.date)
+                        if (whenDay != newDay) {
+                            whenDay = newDay
+                            selectedDate = schedule.date
+                            Log.d("InputScreen", "Date from '${schedule.dateSource}' -> $newDay (${schedule.date})")
                         }
                     }
-                    if (extractedTime.isNotBlank()) {
-                        // Only update if detected time is different from current
-                        if (whenTime != extractedTime) {
-                            whenTime = extractedTime
-                            Log.d("InputScreen", "Updated whenTime from '$whenTime' to '$extractedTime' based on message content")
-                            
-                            // Also update selectedTime if a specific time was detected
-                            val timePattern = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
-                            val timeMatch = timePattern.find(extractedTime)
-                            if (timeMatch != null) {
-                                try {
-                                    val hour = timeMatch.groupValues[1].toInt()
-                                    val minute = timeMatch.groupValues[2].takeIf { it.isNotBlank() }?.toInt() ?: 0
-                                    val ampm = timeMatch.groupValues[3].lowercase()
-                                    
-                                    val parsedHour = when {
-                                        ampm == "am" -> if (hour == 12) 0 else hour
-                                        ampm == "pm" -> if (hour == 12) 12 else hour + 12
-                                        hour <= 12 -> hour // Default to AM for single digit hours
-                                        else -> hour
-                                    }
-                                    
-                                    selectedTime = LocalTime.of(parsedHour.coerceIn(0, 23), minute.coerceIn(0, 59))
-                                    Log.d("InputScreen", "Updated selectedTime to '$selectedTime' based on extractedTime='$extractedTime'")
-                                } catch (e: Exception) {
-                                    Log.d("InputScreen", "Failed to parse time: ${e.message}")
-                                }
-                            }
+
+                    if (schedule.time != null) {
+                        val newTime = ReminderDateUtils.time(schedule.time)
+                        if (whenTime != newTime) {
+                            whenTime = newTime
+                            selectedTime = schedule.time
+                            Log.d("InputScreen", "Time from '${schedule.timeSource}' -> $newTime (assumed=${schedule.timeInferred})")
+                        }
+                        parsedTimeNote = if (schedule.timeInferred) {
+                            val from = schedule.timeSource?.let { "from \u201c$it\u201d" } ?: "assumed"
+                            "Read as $newTime ($from) - tap Time to change"
+                        } else {
+                            null
                         }
                     }
-                    
-                    // Don't auto-update selectedDate when day info is detected
-                    // This preserves date set by user in the date picker
-                    
-                    Log.d("InputScreen", "Processed: category='$processedCategory', time='$processedTime', priority='$processedPriority', day='$extractedDay', timeOnly='$extractedTime'")
+
+                    Log.d("InputScreen", "Processed: category='$processedCategory', time='$processedTime', priority='$processedPriority', day='${whenDay}', clock='${whenTime}'")
                     Log.d("InputScreen", "Preserved user input: whenDay='$whenDay', whenTime='$whenTime'")
                 } catch (e: Exception) {
                     Log.e("InputScreen", "Error processing content: ${e.message}")
@@ -1919,16 +1858,7 @@ fun InputScreen(
                             if (isListening) {
                                 speechManager.stopListening()
                             } else {
-                                // Try keyboard voice input first (most reliable)
                                 launchKeyboardVoiceInput()
-                                // Fallback to direct mic if keyboard doesn't work
-                                scope.launch {
-                                    kotlinx.coroutines.delay(1000)
-                                    if (content.isBlank()) {
-                                        speechManager.restartSpeechRecognizer()
-                                        speechManager.startListening()
-                                    }
-                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -2247,6 +2177,15 @@ fun InputScreen(
                         )
                     }
 
+                    parsedTimeNote?.let { note ->
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "ℹ️ $note",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // Early daily reminders before the due date, so a long-range date is not missed
@@ -2390,23 +2329,14 @@ fun InputScreen(
                                 items(timeSuggestions) { suggestion ->
                                     OutlinedButton(
                                         onClick = {
-                                            whenTime = suggestion
                                             showTimeSuggestions = false
-                                            
-                                            // Parse and update selected time if it's a specific time
-                                            val timePattern = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
-                                            val match = timePattern.find(suggestion)
-                                            if (match != null) {
-                                                val hour = match.groupValues[1].toIntOrNull() ?: 0
-                                                val minute = match.groupValues[2].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 0
-                                                val ampm = match.groupValues.getOrNull(3)?.lowercase()
-                                                
-                                                val parsedHour = when {
-                                                    ampm == "am" -> if (hour == 12) 0 else hour
-                                                    ampm == "pm" -> if (hour == 12) 12 else hour + 12
-                                                    else -> hour
-                                                }
-                                                selectedTime = LocalTime.of(parsedHour.coerceIn(0, 23), minute.coerceIn(0, 59))
+                                            parsedTimeNote = null
+                                            val parsed = VoiceDateTimeParser.parse(suggestion).time
+                                            if (parsed != null) {
+                                                selectedTime = parsed
+                                                whenTime = ReminderDateUtils.time(parsed)
+                                            } else {
+                                                whenTime = suggestion
                                             }
                                         },
                                         modifier = Modifier.height(32.dp)
@@ -2906,6 +2836,8 @@ fun InputScreen(
                 selectedTime = time
                 // Always update whenTime to reflect the selected time
                 whenTime = ReminderDateUtils.time(time)
+                // A time the user picked is no longer an assumption
+                parsedTimeNote = null
             },
             onDismiss = { showTimePicker = false }
         )
