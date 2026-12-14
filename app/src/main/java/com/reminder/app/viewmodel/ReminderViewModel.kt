@@ -13,6 +13,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
+/**
+ * Content handed to the editor when something outside it wants a reminder
+ * (today: a headline from the News screen).
+ */
+data class ComposeDraft(
+    val content: String,
+    val date: java.time.LocalDate,
+    val time: java.time.LocalTime
+)
+
 class ReminderViewModel(
     private val repository: ReminderRepository,
     private val application: Application
@@ -31,6 +41,22 @@ class ReminderViewModel(
         loadReminders()
         // Schedule alarms for existing reminders once
         scheduleAllRemindersOnce()
+    }
+
+    // ---------------------------------------------------------- editor drafts
+
+    private var pendingDraft: ComposeDraft? = null
+
+    /** Hand the editor something to start from on its next open. */
+    fun offerDraft(draft: ComposeDraft) {
+        pendingDraft = draft
+    }
+
+    /** Consumed exactly once, so the same draft never reopens twice. */
+    fun takeDraft(): ComposeDraft? {
+        val draft = pendingDraft
+        pendingDraft = null
+        return draft
     }
 
     private fun loadReminders() {

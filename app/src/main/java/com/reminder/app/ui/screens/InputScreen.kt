@@ -1307,6 +1307,24 @@ fun InputScreen(
     // Extra daily reminders in the N days before the due date (0 = off)
     var leadUpDays by remember { mutableStateOf(0) }
     var focusTimeField by remember { mutableStateOf(false) }
+
+    // A headline captured from the News screen arrives as a one-shot draft.
+    // The date/time are applied after the content parser's first pass so a
+    // month name inside the headline cannot move the reminder.
+    LaunchedEffect(Unit) {
+        if (reminderId == null && content.isBlank()) {
+            viewModel.takeDraft()?.let { draft ->
+                content = draft.content
+                kotlinx.coroutines.delay(450)
+                selectedDate = draft.date
+                selectedTime = draft.time
+                whenDay = ReminderDateUtils.dayLabel(draft.date)
+                whenTime = ReminderDateUtils.time(draft.time)
+                parsedTimeNote = null
+                focusTimeField = false
+            }
+        }
+    }
     
     // Common time suggestions
     val timeSuggestions = listOf(

@@ -17,8 +17,17 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.reminder.app.data.ReminderDatabase
+import com.reminder.app.data.NewsDatabase
+import com.reminder.app.data.NewsItem
 import com.reminder.app.data.Reminder
+import com.reminder.app.repository.NewsRepository
 import com.reminder.app.repository.ReminderRepository
+import com.reminder.app.ui.screens.NewsScreen
+import com.reminder.app.viewmodel.ComposeDraft
+import com.reminder.app.viewmodel.NewsViewModel
+import com.reminder.app.viewmodel.NewsViewModelFactory
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.reminder.app.ui.screens.CalendarScreen
 import com.reminder.app.ui.screens.ConfirmationScreen
 import com.reminder.app.ui.screens.EmailSettingsScreen
@@ -220,6 +229,16 @@ class MainActivity : ComponentActivity() {
                     val viewModel: ReminderViewModel = viewModel(
                         factory = ReminderViewModelFactory(repository, application)
                     )
+                    val newsRepository = remember {
+                        NewsRepository(NewsDatabase.getDatabase(this).newsDao())
+                    }
+                    val newsViewModel: NewsViewModel = viewModel(
+                        factory = NewsViewModelFactory(newsRepository)
+                    )
+                    val newsItems by newsViewModel.items.collectAsState()
+                    val newsCounts = remember(newsItems) {
+                        newsItems.groupingBy { it.publishedDate }.eachCount()
+                    }
                     
                     NavHost(
                         navController = navController,
@@ -285,6 +304,42 @@ class MainActivity : ComponentActivity() {
                                 onGpsTownClick = {
                                     android.util.Log.d("GpsTownTest", "GPS Town button clicked!")
                                     launchGpsTownApp()
+                                },
+                                onNewsClick = { navController.navigate("news") },
+                                newsUnread = newsItems.count { !it.read }
+                            )
+                        }
+
+                        composable("news") {
+                            NewsScreen(
+                                viewModel = newsViewModel,
+                                onBack = { navController.popBackStack() },
+                                onOpenCalendar = { navController.navigate("calendar") },
+                                onAddReminder = { item ->
+                                    // A reminder for a headline is a follow-up task, not a
+                                    // replay of the publication time: next hour, or 9am
+                                    // tomorrow when it is already late.
+                                    val now = java.time.LocalDateTime.now()
+                                    val whenToRead = if (now.hour >= 20) {
+                                        now.toLocalDate().plusDays(1).atTime(9, 0)
+                                    } else {
+                                        now.plusHours(1).withMinute(0).withSecond(0).withNano(0)
+                                    }
+                                    val body = buildString {
+                                        append(item.title)
+                                        append("\n\n")
+                                        append(item.source)
+                                        append(" · ")
+                                        append(item.publishedDate.format(
+                                            java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy")
+                                        ))
+                                        append("\n")
+                                        append(item.link)
+                                    }
+                                    viewModel.offerDraft(
+                                        ComposeDraft(body, whenToRead.toLocalDate(), whenToRead.toLocalTime())
+                                    )
+                                    navController.navigate("input_screen")
                                 }
                             )
                         }
@@ -293,6 +348,7 @@ class MainActivity : ComponentActivity() {
                             android.util.Log.d("CalendarTest", "Calendar screen navigated!")
                             CalendarScreen(
                                 viewModel = viewModel,
+                                newsCounts = newsCounts,
                                 onBack = { navController.popBackStack() },
                                 onAddReminder = { navController.navigate("input_screen") },
                                 onReminderClick = { reminder ->

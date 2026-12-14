@@ -1,0 +1,73 @@
+package com.reminder.app.repository
+
+import com.reminder.app.data.NewsDao
+import com.reminder.app.data.NewsItem
+import com.reminder.app.utils.NewsFetcher
+import com.reminder.app.utils.StoryMatcher
+import kotlinx.coroutines.flow.Flow
+
+data class RefreshReport(val added: Int, val failedFeeds: List<String>)
+
+class NewsRepository(private val dao: NewsDao) {
+
+    val items: Flow<List<NewsItem>> = dao.recent()
+
+    /** Pulls every feed, keeps what is new, and files follow-ups under a followed story. */
+    suspend fun refresh(): RefreshReport {
+        val outcome = NewsFetcher.fetchAll()
+        if (outcome.headlines.isEmpty()) return RefreshReport(0, outcome.errors)
+
+        val storyKeys = dao.followedStoryKeys()
+        val now = System.currentTimeMillis()
+        val fresh = outcome.headlines.mapNotNull { headline ->
+            val item = headline.item
+            if (item.title.isBlank() || item.link.isBlank()) return@mapNotNull null
+            val story = storyKeys.firstOrNull { StoryMatcher.matches(it, item.title) }
+            NewsItem(
+                guid = item.guid.ifBlank { item.link },
+                title = item.title,
+                link = item.link,
+                source = headline.source,
+                summary = item.summary,
+                publishedAt = item.publishedAt,
+                fetchedAt = now,
+                storyKey = story
+            )
+        }
+        val ids = dao.insertAll(fresh)
+        dao.pruneBefore(now - KEEP_DAYS * 86_400_000L)
+        return RefreshReport(ids.count { it != -1L }, outcome.errors)
+    }
+
+    suspend fun item(id: Int): NewsItem? = dao.byId(id)
+
+    /** The other headlines of the same story, oldest first. */
+    suspend fun story(item: NewsItem): List<NewsItem> =
+        item.storyKey?.let { dao.story(it, item.id) } ?: emptyList()
+
+    /**
+     * Following a headline names its story from the title and attaches the past
+     * headlines that share two topic words, so the chain starts with history
+     * instead of waiting for the next update.
+     */
+    suspend fun toggleFollow(item: NewsItem): NewsItem {
+        val turnOn = !item.followed
+        dao.setFollowed(item.id, turnOn)
+        if (turnOn) {
+            val key = item.storyKey ?: StoryMatcher.keyFor(item.title)
+            dao.setStoryKey(item.id, key)
+            val related = dao.allOnce()
+                .filter { it.id != item.id && StoryMatcher.matches(key, it.title) }
+            if (related.isNotEmpty()) dao.setStoryKeyFor(related.map { it.id }, key)
+        }
+        return dao.byId(item.id) ?: item
+    }
+
+    suspend fun markRead(item: NewsItem) {
+        if (!item.read) dao.markRead(item.id)
+    }
+
+    private companion object {
+        const val KEEP_DAYS = 60L
+    }
+}

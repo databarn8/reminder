@@ -51,7 +51,8 @@ fun CalendarScreen(
     onAddReminder: () -> Unit,
     onReminderClick: (Reminder) -> Unit,
     onAddReminderWithDate: (LocalDate) -> Unit = { onAddReminder() },
-    onHomeClick: () -> Unit = {}
+    onHomeClick: () -> Unit = {},
+    newsCounts: Map<LocalDate, Int> = emptyMap()
 ) {
     val reminders by viewModel.reminders.collectAsState()
     var currentDate by remember { mutableStateOf(LocalDate.now()) }
@@ -219,6 +220,7 @@ fun CalendarScreen(
                         reminders = reminders,
                         onReminderClick = onReminderClick,
                         currentViewType = currentViewType,
+                        newsCounts = newsCounts,
                         onDateClick = { date ->
                             android.util.Log.d("CalendarTest", "CalendarScreen MonthlyView onDateClick: $date")
                             currentDate = date
@@ -486,7 +488,8 @@ fun MonthlyView(
     reminders: List<Reminder>,
     onReminderClick: (Reminder) -> Unit,
     currentViewType: CalendarViewType,
-    onDateClick: (LocalDate) -> Unit
+    onDateClick: (LocalDate) -> Unit,
+    newsCounts: Map<LocalDate, Int> = emptyMap()
 ) {
     // Helper function to get reminders for a specific date
     fun getRemindersForDate(date: LocalDate): List<Reminder> {
@@ -665,6 +668,26 @@ fun MonthlyView(
                                                 fontSize = 5.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.padding(top = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    val newsToday = newsCounts[date] ?: 0
+                                    if (newsToday > 0) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(4.dp)
+                                                    .background(Color(0xFF1565C0), CircleShape)
+                                            )
+                                            Text(
+                                                text = "$newsToday",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 6.sp,
+                                                color = Color(0xFF1565C0),
+                                                modifier = Modifier.padding(start = 2.dp)
                                             )
                                         }
                                     }

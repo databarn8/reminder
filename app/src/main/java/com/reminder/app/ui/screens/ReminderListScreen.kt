@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.LocationOn
 import com.reminder.app.utils.AttachmentLocation
 import com.reminder.app.utils.MapLauncher
@@ -93,7 +94,9 @@ fun ReminderListScreen(
     onTaskCompletionClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onHomeClick: () -> Unit = {},
-    onGpsTownClick: () -> Unit = {}
+    onGpsTownClick: () -> Unit = {},
+    onNewsClick: () -> Unit = {},
+    newsUnread: Int = 0
 ) {
     val context = LocalContext.current
     val reminders by viewModel.reminders.collectAsState()
@@ -248,6 +251,55 @@ fun ReminderListScreen(
                 ),
                 singleLine = true
             )
+
+            // News: the offline headline library shares this calendar.
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+                    .clickable(onClick = onNewsClick),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("📰")
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 10.dp)
+                    ) {
+                        Text(
+                            "News",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (newsUnread > 0) "$newsUnread unread · saved offline"
+                            else "Saved headlines, readable offline",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    if (newsUnread > 0) {
+                        Text(
+                            "$newsUnread",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Icon(
+                        Icons.Default.KeyboardArrowRight,
+                        contentDescription = "Open news"
+                    )
+                }
+            }
 
             // Error message
             errorMessage?.let { message ->
