@@ -87,13 +87,9 @@ import com.reminder.app.data.RepeatType
 import com.reminder.app.data.AlertLevel
 import com.reminder.app.data.AlertType
 import com.reminder.app.data.Reminder
-import com.reminder.app.data.TodoItem
-import com.reminder.app.data.TodoItemCodec
 import com.reminder.app.data.TriggerPoint
 import com.reminder.app.data.TriggerType
 import com.reminder.app.ui.components.SimplifiedAlertTimingSelector
-import com.reminder.app.ui.components.TodoListDialog
-import com.reminder.app.ui.components.TodoSummaryCard
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1291,9 +1287,8 @@ fun InputScreen(
     var alertConfig by remember { mutableStateOf(AlertConfig()) }
     var repeatPattern by remember { mutableStateOf(RepeatPattern()) }
     var alertLevel by remember { mutableStateOf(AlertLevel.LOW) }
-    // Checklist state (stored as JSON in Reminder.todoItems)
-    var todoItems by remember { mutableStateOf<List<TodoItem>>(emptyList()) }
-    var showTodoDialog by remember { mutableStateOf(false) }
+    // Preserves the link when editing a reminder auto-created from the To-do list
+    var linkedTodoId by remember { mutableStateOf<String?>(null) }
 
     // Stop a sound preview when leaving the editor
     DisposableEffect(Unit) {
@@ -1406,7 +1401,7 @@ fun InputScreen(
                         whenDay = reminder.whenDay ?: ""
                         whenTime = reminder.whenTime ?: ""
                         alertConfig = reminder.getAlertConfigData()
-                        todoItems = reminder.getTodoList()
+                        linkedTodoId = reminder.linkedTodoId
                         repeatPattern = reminder.getRepeatPatternData()
                         leadUpDays = reminder.getRepeatPatternData().leadUpDays
                         alertLevel = reminder.getAlertLevelEnum()
@@ -1519,7 +1514,7 @@ fun InputScreen(
                         whenDay = freshReminder.whenDay ?: ""
                         whenTime = freshReminder.whenTime ?: ""
                         alertConfig = freshReminder.getAlertConfigData()
-                        todoItems = freshReminder.getTodoList()
+                        linkedTodoId = freshReminder.linkedTodoId
                         repeatPattern = freshReminder.getRepeatPatternData()
                         leadUpDays = freshReminder.getRepeatPatternData().leadUpDays
                         alertLevel = freshReminder.getAlertLevelEnum()
@@ -1738,7 +1733,7 @@ fun InputScreen(
                                     alertConfig = alertConfigJson,
                                     repeatPattern = repeatPatternJson,
                                     alertLevel = alertLevel.name,
-                                    todoItems = TodoItemCodec.encode(todoItems)
+                                    linkedTodoId = linkedTodoId
                                 )
                                 
                                 if (reminderId != null) {
@@ -1951,20 +1946,12 @@ fun InputScreen(
                         ),
                         placeholder = {
                             Text(
-                                text = "e.g., Call mom tomorrow at 3pm\nAdd one item per line",
+                                text = "e.g., Call mom tomorrow at 3pm",
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontSize = 14.sp // Same size as typed text
                                 )
                             )
                         }
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    TodoSummaryCard(
-                        items = todoItems,
-                        onItemsChange = { todoItems = it },
-                        onOpenDialog = { showTodoDialog = true }
                     )
 
                     // Simple File Picker
@@ -2962,15 +2949,6 @@ fun InputScreen(
         )
     }
     
-    // To-do list popup
-    if (showTodoDialog) {
-        TodoListDialog(
-            items = todoItems,
-            onItemsChange = { todoItems = it },
-            onDismiss = { showTodoDialog = false }
-        )
-    }
-
     // Alert Settings Screen Navigation
     if (showAlertSettings) {
         AlertSettingsScreenFixed(

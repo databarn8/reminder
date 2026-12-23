@@ -731,6 +731,7 @@ private fun restoreFromZippedBackup(context: android.content.Context, zipFileUri
                                 repeatPattern = if (reminderObject.has("repeatPattern")) reminderObject.optString("repeatPattern") else null,
                                 alertConfig = if (reminderObject.has("alertConfig")) reminderObject.optString("alertConfig") else null,
                                 todoItems = if (reminderObject.has("todoItems")) reminderObject.optString("todoItems") else null,
+                                linkedTodoId = if (reminderObject.has("linkedTodoId")) reminderObject.optString("linkedTodoId") else null,
                                 alertLevel = reminderObject.optString("alertLevel", "LOW"),
                                 createdAt = reminderObject.optLong("createdAt", System.currentTimeMillis())
                             )
@@ -775,6 +776,7 @@ private fun createZippedBackupFileForEmail(context: android.content.Context, rem
             put("repeatPattern", reminder.repeatPattern)
             put("alertConfig", reminder.alertConfig)
             put("todoItems", reminder.todoItems)
+            put("linkedTodoId", reminder.linkedTodoId)
             put("alertLevel", reminder.alertLevel)
             put("createdAt", reminder.createdAt)
         }

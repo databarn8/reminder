@@ -26,6 +26,9 @@ import com.reminder.app.ui.screens.NewsScreen
 import com.reminder.app.viewmodel.ComposeDraft
 import com.reminder.app.viewmodel.NewsViewModel
 import com.reminder.app.viewmodel.NewsViewModelFactory
+import com.reminder.app.viewmodel.TodoViewModel
+import com.reminder.app.viewmodel.TodoViewModelFactory
+import com.reminder.app.ui.screens.TodoListScreen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.reminder.app.ui.screens.CalendarScreen
@@ -235,6 +238,13 @@ class MainActivity : ComponentActivity() {
                     val newsViewModel: NewsViewModel = viewModel(
                         factory = NewsViewModelFactory(newsRepository)
                     )
+                    val todoViewModel: TodoViewModel = viewModel(
+                        factory = TodoViewModelFactory(
+                            database.todoDao(),
+                            database.reminderDao(),
+                            application
+                        )
+                    )
                     val newsItems by newsViewModel.items.collectAsState()
                     val newsCounts = remember(newsItems) {
                         newsItems.groupingBy { it.publishedDate }.eachCount()
@@ -306,7 +316,16 @@ class MainActivity : ComponentActivity() {
                                     launchGpsTownApp()
                                 },
                                 onNewsClick = { navController.navigate("news") },
+                                onTodoListClick = { navController.navigate("todo_list") },
                                 newsUnread = newsItems.count { !it.read }
+                            )
+                        }
+
+                        composable("todo_list") {
+                            TodoListScreen(
+                                viewModel = todoViewModel,
+                                onBack = { navController.popBackStack() },
+                                onHomeClick = { navController.popBackStack("reminder_list", false) }
                             )
                         }
 

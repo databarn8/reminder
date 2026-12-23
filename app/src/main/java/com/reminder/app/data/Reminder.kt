@@ -33,7 +33,8 @@ data class Reminder(
     val isCompleted: Boolean = false,     // Track if task is completed
     val completedDate: Long? = null,       // When the task was marked as completed
     val completionNotes: String? = null,  // Optional notes about completion
-    val todoItems: String? = null          // JSON array of TodoItem (checklist)
+    val todoItems: String? = null,         // Legacy checklist JSON (migrated to todo_items)
+    val linkedTodoId: String? = null       // Link to the todo_items row that created this reminder
 ) {
     fun getTriggerPointsList(): List<TriggerPoint> {
         return try {

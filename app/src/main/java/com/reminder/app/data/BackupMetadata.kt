@@ -127,6 +127,7 @@ private fun createReminderJson(reminder: Reminder): JSONObject {
         put("repeatPattern", reminder.repeatPattern)
         put("alertConfig", reminder.alertConfig)
         put("todoItems", reminder.todoItems)
+        put("linkedTodoId", reminder.linkedTodoId)
         put("alertLevel", reminder.alertLevel)
         put("createdAt", reminder.createdAt)
     }
@@ -153,6 +154,7 @@ private fun createReminderFromJson(json: JSONObject): Reminder {
         repeatPattern = if (json.has("repeatPattern")) json.optString("repeatPattern") else null,
         alertConfig = if (json.has("alertConfig")) json.optString("alertConfig") else null,
         todoItems = if (json.has("todoItems")) json.optString("todoItems") else null,
+        linkedTodoId = if (json.has("linkedTodoId")) json.optString("linkedTodoId") else null,
         alertLevel = json.optString("alertLevel", "LOW"),
         createdAt = json.optLong("createdAt", System.currentTimeMillis())
     )

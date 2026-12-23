@@ -88,6 +88,7 @@ class DataExportImportManager(private val context: Context) {
                         put("isProcessed", reminder.isProcessed)
                         put("alertConfig", reminder.alertConfig)
                         put("todoItems", reminder.todoItems)
+                        put("linkedTodoId", reminder.linkedTodoId)
                         put("createdAt", reminder.createdAt)
                     }
                     jsonArray.put(jsonObject)
@@ -159,6 +160,7 @@ class DataExportImportManager(private val context: Context) {
                         isProcessed = jsonObject.optBoolean("isProcessed", false),
                         alertConfig = if (jsonObject.has("alertConfig")) jsonObject.optString("alertConfig") else null,
                         todoItems = if (jsonObject.has("todoItems")) jsonObject.optString("todoItems") else null,
+                        linkedTodoId = if (jsonObject.has("linkedTodoId")) jsonObject.optString("linkedTodoId") else null,
                         createdAt = jsonObject.optLong("createdAt", System.currentTimeMillis())
                     )
                     reminders.add(reminder)

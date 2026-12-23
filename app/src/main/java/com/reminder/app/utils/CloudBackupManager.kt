@@ -703,6 +703,7 @@ class CloudBackupManager(private val context: Context) {
                 put("repeatPattern", reminder.repeatPattern)
                 put("alertConfig", reminder.alertConfig)
                 put("todoItems", reminder.todoItems)
+                put("linkedTodoId", reminder.linkedTodoId)
                 put("alertLevel", reminder.alertLevel)
                 put("createdAt", reminder.createdAt)
                 put("isArchived", reminder.isArchived)
@@ -796,6 +797,7 @@ class CloudBackupManager(private val context: Context) {
                 repeatPattern = if (jsonObject.has("repeatPattern")) jsonObject.optString("repeatPattern") else null,
                 alertConfig = if (jsonObject.has("alertConfig")) jsonObject.optString("alertConfig") else null,
                 todoItems = if (jsonObject.has("todoItems")) jsonObject.optString("todoItems") else null,
+                linkedTodoId = if (jsonObject.has("linkedTodoId")) jsonObject.optString("linkedTodoId") else null,
                 alertLevel = jsonObject.optString("alertLevel", "LOW"),
                 createdAt = jsonObject.optLong("createdAt", System.currentTimeMillis()),
                 isArchived = jsonObject.optBoolean("isArchived", false),

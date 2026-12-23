@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.LocationOn
 import com.reminder.app.utils.AttachmentLocation
 import com.reminder.app.utils.MapLauncher
@@ -30,16 +31,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.reminder.app.data.Reminder
 import com.reminder.app.data.AlertLevel
-import com.reminder.app.data.TodoItem
-import com.reminder.app.data.TodoItemCodec
-import com.reminder.app.ui.components.formatTodoDeadline
-import com.reminder.app.ui.components.isTodoOverdue
 import com.reminder.app.utils.EnhancedEmailService
 import com.reminder.app.utils.ScreenFlashManager
 import com.reminder.app.viewmodel.ReminderViewModel
@@ -101,6 +97,7 @@ fun ReminderListScreen(
     onHomeClick: () -> Unit = {},
     onGpsTownClick: () -> Unit = {},
     onNewsClick: () -> Unit = {},
+    onTodoListClick: () -> Unit = {},
     newsUnread: Int = 0
 ) {
     val context = LocalContext.current
@@ -117,8 +114,7 @@ fun ReminderListScreen(
         } else {
             reminders.filter { reminder ->
                 reminder.content.contains(searchQuery, ignoreCase = true) ||
-                reminder.category.contains(searchQuery, ignoreCase = true) ||
-                reminder.getTodoList().any { it.text.contains(searchQuery, ignoreCase = true) }
+                reminder.category.contains(searchQuery, ignoreCase = true)
             }
         }
     }
@@ -145,6 +141,14 @@ fun ReminderListScreen(
                         Icon(
                             imageVector = Icons.Default.Notifications,
                             contentDescription = "Alert Settings"
+                        )
+                    }
+                    // To-do list
+                    IconButton(onClick = onTodoListClick) {
+                        Icon(
+                            imageVector = Icons.Default.List,
+                            contentDescription = "To-do list",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                     // Task Completion button
@@ -379,11 +383,7 @@ fun ReminderListScreen(
                                 viewModel.updateReminder(updatedReminder)
                                 showGlobalSaveConfirmation = true
                             },
-                            onTodoChange = { reminder, items ->
-                                viewModel.updateReminder(
-                                    reminder.copy(todoItems = TodoItemCodec.encode(items))
-                                )
-                            }
+                            onTodoListClick = onTodoListClick
                         )
                     }
                 }
@@ -405,13 +405,12 @@ fun ReminderCard(
     onEmailClick: () -> Unit,
     onTaskCompleteClick: () -> Unit = {},
     onAlertLevelChange: (Reminder, AlertLevel) -> Unit = { _, _ -> },
-    onTodoChange: (Reminder, List<TodoItem>) -> Unit = { _, _ -> }
+    onTodoListClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val dateFormat = SimpleDateFormat("MMM dd, yyyy 'at' hh:mm a", Locale.getDefault())
     var showSavedConfirmation by remember { mutableStateOf(false) }
     val savedLocation = remember(reminder.content) { AttachmentLocation.anyLocation(reminder.content) }
-    val todoItems = remember(reminder.todoItems) { reminder.getTodoList() }
     
     Card(
         modifier = Modifier
@@ -456,55 +455,25 @@ fun ReminderCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // To-do checklist: checkboxes and deadlines are usable right on the card
-            if (todoItems.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "✅ TO-DO  ${todoItems.count { it.done }}/${todoItems.size} done",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-                todoItems.forEach { item ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = item.done,
-                            onCheckedChange = { checked ->
-                                val updated = todoItems.map {
-                                    if (it.id == item.id) it.copy(done = checked) else it
-                                }
-                                onTodoChange(reminder, updated)
-                            }
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = item.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
-                                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.onSurface
-                            )
-                            if (item.deadline != null) {
-                                Text(
-                                    text = "⏰ ${formatTodoDeadline(item.deadline)}" +
-                                            if (isTodoOverdue(item)) " · overdue" else "",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isTodoOverdue(item)) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
+            // Link back to the to-do item that created this reminder automatically
+            if (reminder.linkedTodoId != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onTodoListClick() }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🔗 From To-do list · open",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
-            
+
             Spacer(modifier = Modifier.height(2.dp))
             
             // Bottom row with alert level and time

@@ -1,0 +1,18 @@
+package com.reminder.app.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+/**
+ * A standalone to-do task. It is not nested inside a reminder: a reminder is
+ * created (and linked by [reminderId]) only when a deadline is set.
+ */
+@Entity(tableName = "todo_items")
+data class TodoRecord(
+    @PrimaryKey val id: String,
+    val text: String,
+    val done: Boolean = false,
+    val deadline: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val reminderId: Int? = null
+)

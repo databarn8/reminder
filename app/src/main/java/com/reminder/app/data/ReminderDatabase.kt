@@ -7,9 +7,10 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 
-@Database(entities = [Reminder::class], version = 15, exportSchema = false)
+@Database(entities = [Reminder::class, TodoRecord::class], version = 16, exportSchema = false)
 abstract class ReminderDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
+    abstract fun todoDao(): TodoDao
 
     companion object {
         @Volatile
@@ -22,6 +23,50 @@ abstract class ReminderDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Moves the old per-reminder checklist JSON into the standalone
+         * todo_items table and adds the reminder -> todo link column.
+         * Existing reminders are preserved.
+         */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS `todo_items` (`id` TEXT NOT NULL, `text` TEXT NOT NULL, `done` INTEGER NOT NULL, `deadline` INTEGER, `createdAt` INTEGER NOT NULL, `reminderId` INTEGER, PRIMARY KEY(`id`))")
+                database.execSQL("ALTER TABLE reminders ADD COLUMN linkedTodoId TEXT")
+
+                val now = System.currentTimeMillis()
+                val cursor = database.query("SELECT id, todoItems FROM reminders WHERE todoItems IS NOT NULL AND todoItems != '' AND todoItems != '[]'")
+                try {
+                    while (cursor.moveToNext()) {
+                        val legacy = cursor.getString(1) ?: continue
+                        try {
+                            val array = org.json.JSONArray(legacy)
+                            for (i in 0 until array.length()) {
+                                val obj = array.optJSONObject(i) ?: continue
+                                val text = obj.optString("text", "").trim()
+                                if (text.isEmpty()) continue
+                                val id = obj.optString("id", "").ifBlank {
+                                    java.util.UUID.randomUUID().toString()
+                                }
+                                val done = if (obj.optBoolean("done", false)) 1 else 0
+                                val deadline = if (obj.has("deadline") && !obj.isNull("deadline")) {
+                                    obj.optLong("deadline")
+                                } else null
+                                database.execSQL(
+                                    "INSERT OR REPLACE INTO todo_items (id, text, done, deadline, createdAt, reminderId) VALUES (?, ?, ?, ?, ?, ?)",
+                                    arrayOf(id, text, done, deadline, now, null)
+                                )
+                            }
+                        } catch (e: Exception) {
+                            android.util.Log.e("ReminderDatabase", "Could not migrate checklist: ${e.message}")
+                        }
+                    }
+                } finally {
+                    cursor.close()
+                }
+                database.execSQL("UPDATE reminders SET todoItems = NULL")
+            }
+        }
+
         fun getDatabase(context: Context): ReminderDatabase {
             return INSTANCE ?: synchronized(this) {
                 // Check if we need to clear database due to schema issues
@@ -30,7 +75,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                         context.applicationContext,
                         ReminderDatabase::class.java,
                         "reminder_database"
-                    ).addMigrations(MIGRATION_14_15)
+                    ).addMigrations(MIGRATION_14_15, MIGRATION_15_16)
                     .fallbackToDestructiveMigration() // This will recreate DB on other schema changes
                     .build()
                     INSTANCE = instance
@@ -44,7 +89,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                             context.applicationContext,
                             ReminderDatabase::class.java,
                             "reminder_database"
-                        ).addMigrations(MIGRATION_14_15)
+                        ).addMigrations(MIGRATION_14_15, MIGRATION_15_16)
                         .fallbackToDestructiveMigration()
                         .build()
                         INSTANCE = instance
