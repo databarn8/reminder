@@ -91,7 +91,21 @@ fun TodoListDialog(
     var editingText by remember { mutableStateOf("") }
     var editingDeadline by remember { mutableStateOf<Long?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
+    // Typed lines must not be lost if the user taps Done or back instead of + Add.
+    fun addPendingLines() {
+        val lines = todoLinesFromInput(newText)
+        if (lines.isNotEmpty()) {
+            onItemsChange(items + lines.map { TodoItem(text = it, deadline = newDeadline) })
+            newText = ""
+            newDeadline = null
+        }
+    }
+    fun closeWithCommit() {
+        addPendingLines()
+        onDismiss()
+    }
+
+    Dialog(onDismissRequest = { closeWithCommit() }) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -117,7 +131,7 @@ fun TodoListDialog(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = { closeWithCommit() }) {
                         Text("Done", fontWeight = FontWeight.Bold)
                     }
                 }
@@ -296,7 +310,7 @@ fun TodoListDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Add a task (one per line)",
+                    text = "Add a task (one per line) · tap Add or Done",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -330,13 +344,7 @@ fun TodoListDialog(
                         TextButton(onClick = { newDeadline = null }) { Text("Clear", fontSize = 11.sp) }
                     }
                     Button(
-                        onClick = {
-                            val lines = todoLinesFromInput(newText)
-                            if (lines.isNotEmpty()) {
-                                onItemsChange(items + lines.map { TodoItem(text = it, deadline = newDeadline) })
-                                newText = ""
-                            }
-                        },
+                        onClick = { addPendingLines() },
                         enabled = newText.isNotBlank(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
@@ -362,7 +370,9 @@ fun TodoSummaryCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenDialog),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )

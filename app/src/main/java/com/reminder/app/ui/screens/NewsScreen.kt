@@ -86,6 +86,14 @@ fun NewsScreen(
     }
     val unread = items.count { !it.read }
 
+    // First visit: fill the offline library automatically. No key or setup is
+    // needed because the feeds are public RSS.
+    LaunchedEffect(Unit) {
+        if (items.isEmpty() && !viewModel.refreshing) {
+            viewModel.refresh()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -161,7 +169,8 @@ fun NewsScreen(
                         Text("No headlines yet", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Tap the refresh button to pull the feeds.\nThey stay readable without a connection.",
+                            "Fetching BBC World, NPR News and Hacker News now…\n" +
+                                    "They stay readable without a connection.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
