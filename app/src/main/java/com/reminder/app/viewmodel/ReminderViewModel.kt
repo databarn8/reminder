@@ -85,9 +85,13 @@ class ReminderViewModel(
         viewModelScope.launch {
             try {
                 _isLoading.value = true
-                repository.insertReminder(reminder)
-                // Schedule alarm for the new reminder
-                NotificationScheduler.scheduleReminder(application, reminder)
+                val newId = repository.insertReminder(reminder)
+                // Schedule alarm for the new reminder with its real database id,
+                // otherwise cancel/update later targets id 0 instead of the row.
+                NotificationScheduler.scheduleReminder(
+                    application,
+                    reminder.copy(id = newId.toInt())
+                )
                 _errorMessage.value = null
             } catch (e: Exception) {
                 _errorMessage.value = "Failed to add reminder: ${e.message}"

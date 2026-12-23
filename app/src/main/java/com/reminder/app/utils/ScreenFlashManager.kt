@@ -37,7 +37,9 @@ object ScreenFlashManager {
         flashColor: Color = Color.Red,
         flashDurationMs: Long = 800,
         flashCount: Int = 8,
-        intervalMs: Long = 150
+        intervalMs: Long = 150,
+        playSound: Boolean = true,
+        vibrate: Boolean = true
     ) {
         if (isFlashing) {
             android.util.Log.d("ScreenFlashManager", "Already flashing, skipping")
@@ -54,16 +56,18 @@ object ScreenFlashManager {
         // Also trigger visual flash through FlashState for when app is visible
         FlashState.triggerFlash(flashColor, flashDurationMs, flashCount, intervalMs)
         
-        // Always trigger vibration and sound regardless of accessibility settings
-        // These are critical for reminder functionality
         try {
-            // Trigger vibration immediately
-            triggerVibration(context)
+            // Trigger vibration immediately (caller can opt out so "Visual only"
+            // alerts really stay silent, and so callers that already vibrate do
+            // not vibrate twice).
+            if (vibrate) triggerVibration(context)
             
             // Trigger sound after a short delay to avoid overlap
-            handler.postDelayed({
-                triggerSound(context)
-            }, 200)
+            if (playSound) {
+                handler.postDelayed({
+                    triggerSound(context)
+                }, 200)
+            }
             
         } catch (e: Exception) {
             android.util.Log.e("ScreenFlashManager", "Error triggering feedback: ${e.message}")

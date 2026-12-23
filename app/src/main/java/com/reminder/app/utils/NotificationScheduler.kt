@@ -42,10 +42,12 @@ class NotificationScheduler : BroadcastReceiver() {
         val repeatEndless = intent.getBooleanExtra(EXTRA_REPEAT_ENDLESS, false)
         val repeatScheduledAt = intent.getLongExtra(EXTRA_REPEAT_SCHEDULED_AT, 0L)
         val alertConfigJson = intent.getStringExtra(EXTRA_ALERT_CONFIG) ?: ""
-        val soundEnabled = alertConfigJson
+        val isTodoDeadline = intent.getBooleanExtra(EXTRA_TODO_DEADLINE, false)
+        val alertConfig = alertConfigJson
             .takeIf { it.isNotBlank() }
-            ?.let { AlertConfig.fromJson(it).sound.enabled }
-            ?: true
+            ?.let { AlertConfig.fromJson(it) }
+        val soundEnabled = alertConfig?.sound?.enabled ?: true
+        val vibrationEnabled = alertConfig?.vibration?.enabled ?: true
 
         val baseTitle = if (leadUpDaysRemaining > 0) {
             val noun = if (leadUpDaysRemaining == 1) "day" else "days"
@@ -102,11 +104,12 @@ class NotificationScheduler : BroadcastReceiver() {
                     else -> 6 // Increased counts
                 },
                 intervalMs = 150 // Reduced interval for more intense flashing
+                , playSound = false, vibrate = false // handled below with the reminder's Alert style
             )
         }
         
-        // Trigger vibration if enabled
-        if (enableVibration && shouldEnableVibration) {
+        // Trigger vibration if enabled (per-reminder Alert style wins)
+        if (enableVibration && vibrationEnabled && shouldEnableVibration) {
             val vibrationPattern = when (triggerType) {
                 "MINUTES_BEFORE" -> longArrayOf(0, 100, 50, 100)
                 "HOURS_BEFORE" -> longArrayOf(0, 200, 100, 200, 100, 200)
@@ -154,8 +157,8 @@ class NotificationScheduler : BroadcastReceiver() {
             }
         }
         
-        // Email only for the real due alert, not for lead-up or repeat alerts
-        if (leadUpDaysRemaining == 0 && repeatIndex == 0) reminderJson?.let { json ->
+        // Email only for the real due alert, not for lead-up, repeat or checklist deadlines
+        if (!isTodoDeadline && leadUpDaysRemaining == 0 && repeatIndex == 0) reminderJson?.let { json ->
             try {
                 val reminder = parseReminderFromJson(json)
                 val emailService = EnhancedEmailService()
@@ -172,7 +175,11 @@ class NotificationScheduler : BroadcastReceiver() {
 
     companion object {
         private const val CHANNEL_ID = "reminder_channel"
+        private const val CHANNEL_ID_SILENT = "reminder_channel_visual"
         private const val CHANNEL_NAME = "Reminders"
+        private const val CHANNEL_NAME_SILENT = "Reminders (visual only)"
+        private const val EXTRA_TODO_DEADLINE = "todo_deadline"
+        private const val TODO_PREFS = "todo_deadline_prefs"
         private const val EXTRA_REMINDER_TITLE = "reminder_title"
         private const val EXTRA_REMINDER_CONTENT = "reminder_content"
         private const val EXTRA_REMINDER_ID = "reminder_id"
@@ -339,6 +346,9 @@ class NotificationScheduler : BroadcastReceiver() {
 
             // Schedule daily lead-up alarms before the due date (if enabled)
             scheduleLeadUpAlarms(context, reminder)
+
+            // Schedule a one-off alarm for each checklist item that has a deadline
+            scheduleTodoDeadlineAlarms(context, reminder)
         }
         
         /**
@@ -513,8 +523,92 @@ class NotificationScheduler : BroadcastReceiver() {
             }
         }
 
+        /**
+         * One-off alarms for checklist item deadlines. Request codes are kept
+         * in SharedPreferences per reminder so the next update (or deletion)
+         * can cancel every old item even when items were removed/edited.
+         */
+        private fun scheduleTodoDeadlineAlarms(context: Context, reminder: Reminder) {
+            cancelTodoDeadlineAlarms(context, reminder.id)
+            val items = reminder.getTodoList()
+            if (items.isEmpty()) return
+
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val now = System.currentTimeMillis()
+            val reminderJson = reminderToJson(reminder)
+            val prefs = context.getSharedPreferences(TODO_PREFS, Context.MODE_PRIVATE)
+            val codes = mutableListOf<String>()
+
+            items.forEach { item ->
+                val deadline = item.deadline ?: return@forEach
+                if (item.done || deadline <= now) return@forEach
+                val code = "${reminder.id}_todo_${item.id}".hashCode()
+                codes.add(code.toString())
+                val intent = Intent(context, NotificationScheduler::class.java).apply {
+                    putExtra(EXTRA_REMINDER_TITLE, item.text)
+                    putExtra(EXTRA_REMINDER_CONTENT, item.text)
+                    putExtra(EXTRA_REMINDER_ID, reminder.id)
+                    putExtra(EXTRA_REMINDER_JSON, reminderJson)
+                    putExtra(EXTRA_TRIGGER_TYPE, "TODO_DEADLINE")
+                    putExtra(EXTRA_ENABLE_FLASH, true)
+                    putExtra(EXTRA_ENABLE_SOUND, true)
+                    putExtra(EXTRA_ENABLE_VIBRATION, true)
+                    putExtra(EXTRA_ALERT_CONFIG, reminder.alertConfig ?: "")
+                    putExtra(EXTRA_TODO_DEADLINE, true)
+                }
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    code,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        if (!alarmManager.canScheduleExactAlarms()) {
+                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, deadline, pendingIntent)
+                        } else {
+                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, deadline, pendingIntent)
+                        }
+                    } else {
+                        alarmManager.setExact(AlarmManager.RTC_WAKEUP, deadline, pendingIntent)
+                    }
+                    android.util.Log.d(
+                        "NotificationScheduler",
+                        "Checklist deadline for '${item.text}' scheduled at ${java.util.Date(deadline)}"
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.e(
+                        "NotificationScheduler",
+                        "Failed to schedule checklist deadline '${item.text}': ${e.message}"
+                    )
+                }
+            }
+            prefs.edit().putString("codes_${reminder.id}", codes.joinToString(",")).apply()
+        }
+
+        private fun cancelTodoDeadlineAlarms(context: Context, reminderId: Int) {
+            val prefs = context.getSharedPreferences(TODO_PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString("codes_$reminderId", null)
+            if (!raw.isNullOrBlank()) {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                raw.split(",").mapNotNull { it.toIntOrNull() }.forEach { code ->
+                    val pendingIntent = PendingIntent.getBroadcast(
+                        context,
+                        code,
+                        Intent(context, NotificationScheduler::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    alarmManager.cancel(pendingIntent)
+                }
+                prefs.edit().remove("codes_$reminderId").apply()
+            }
+        }
+
         fun cancelReminder(context: Context, reminderId: Int) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+            // Cancel checklist item deadlines first
+            cancelTodoDeadlineAlarms(context, reminderId)
             
             // Cancel multiple potential alarms for this reminder (for different trigger points)
             for (i in 0..10) { // Cancel up to 10 potential trigger points
@@ -605,6 +699,7 @@ class NotificationScheduler : BroadcastReceiver() {
             alertConfigJson: String = ""
         ) {
             createNotificationChannel(context)
+            val channelId = if (soundEnabled) CHANNEL_ID else CHANNEL_ID_SILENT
     
             // Create full-screen intent for AlarmActivity
             val alarmIntent = Intent(context, AlarmActivity::class.java).apply {
@@ -659,7 +754,7 @@ class NotificationScheduler : BroadcastReceiver() {
                 }
             }
             
-            val notificationBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
+            val notificationBuilder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(notificationText)
@@ -736,6 +831,11 @@ class NotificationScheduler : BroadcastReceiver() {
                     putExtra("repeat_index", repeatIndex)
                     putExtra("repeat_total", repeatTotal)
                     putExtra("repeat_interval_min", repeatIntervalMinutes)
+                    // Per-reminder Alert style ("With sound" / "Visual only"): the
+                    // direct launch path must carry the same config as the
+                    // full-screen notification intent, otherwise AlarmActivity
+                    // falls back to the global alert level and "With sound" is lost.
+                    putExtra("alert_config", alertConfigJson)
                     // Pass alert level information
                     reminder?.let {
                         putExtra("alert_level", it.alertLevel)
@@ -780,6 +880,10 @@ class NotificationScheduler : BroadcastReceiver() {
 
         private fun createNotificationChannel(context: Context) {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val soundAttributes = android.media.AudioAttributes.Builder()
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                    .build()
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     CHANNEL_NAME,
@@ -791,38 +895,46 @@ class NotificationScheduler : BroadcastReceiver() {
                     lightColor = android.graphics.Color.RED
                     setShowBadge(true)
                     setBypassDnd(true) // Bypass Do Not Disturb for reminders
-                    setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION), android.media.AudioAttributes.Builder()
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
-                        .build())
+                    setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION), soundAttributes)
                     vibrationPattern = longArrayOf(0, 500, 200, 500)
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-                    // Set maximum importance for heads-up notifications
                     importance = NotificationManager.IMPORTANCE_HIGH
-                    
-                    // For Android 11+, enable full-screen intents
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                         setBypassDnd(true)
                         enableLights(true)
                         enableVibration(true)
-                        // This is critical for Android 11+ to allow full-screen activities
                         lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                     }
                 }
 
-                val notificationManager = context.getSystemService(NotificationManager::class.java)
-                
-                // Check if channel already exists and update it
-                val existingChannel = notificationManager.getNotificationChannel(CHANNEL_ID)
-                if (existingChannel != null) {
-                    android.util.Log.d("NotificationScheduler", "Updating existing notification channel")
-                    notificationManager.deleteNotificationChannel(CHANNEL_ID)
+                // Separate quiet channel for the per-reminder "Visual only" Alert style.
+                val silentChannel = NotificationChannel(
+                    CHANNEL_ID_SILENT,
+                    CHANNEL_NAME_SILENT,
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Visual-only reminder alerts (no sound or vibration)"
+                    enableVibration(false)
+                    enableLights(true)
+                    lightColor = android.graphics.Color.RED
+                    setShowBadge(true)
+                    setBypassDnd(true)
+                    setSound(null, null)
+                    vibrationPattern = null
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                    importance = NotificationManager.IMPORTANCE_HIGH
                 }
-                
-                notificationManager.createNotificationChannel(channel)
-                android.util.Log.d("NotificationScheduler", "Notification channel created/updated with HIGH importance")
-                
-                // Verify channel was created properly
+
+                val notificationManager = context.getSystemService(NotificationManager::class.java)
+                listOf(channel to CHANNEL_ID, silentChannel to CHANNEL_ID_SILENT).forEach { (ch, id) ->
+                    if (notificationManager.getNotificationChannel(id) != null) {
+                        android.util.Log.d("NotificationScheduler", "Updating existing notification channel $id")
+                        notificationManager.deleteNotificationChannel(id)
+                    }
+                    notificationManager.createNotificationChannel(ch)
+                }
+                android.util.Log.d("NotificationScheduler", "Notification channels created/updated with HIGH importance")
+
                 val createdChannel = notificationManager.getNotificationChannel(CHANNEL_ID)
                 if (createdChannel != null) {
                     android.util.Log.d("NotificationScheduler", "Channel verification - Importance: ${createdChannel.importance}, BypassDND: ${createdChannel.canBypassDnd()}")
@@ -847,6 +959,7 @@ class NotificationScheduler : BroadcastReceiver() {
                     put("whenTime", reminder.whenTime ?: "")
                     put("repeatType", reminder.repeatType)
                     put("repeatInterval", reminder.repeatInterval)
+                    put("alertLevel", reminder.alertLevel)
                     put("createdAt", reminder.createdAt)
                 }.toString()
             } catch (e: JSONException) {
@@ -867,7 +980,9 @@ class NotificationScheduler : BroadcastReceiver() {
                 flashColor = androidx.compose.ui.graphics.Color.Red,
                 flashDurationMs = 800,
                 flashCount = 8,
-                intervalMs = 150
+                intervalMs = 150,
+                playSound = false,
+                vibrate = false
             )
             
             // Test 2: Vibration trigger
@@ -924,6 +1039,7 @@ class NotificationScheduler : BroadcastReceiver() {
                     whenTime = jsonObject.getString("whenTime").takeIf { it.isNotEmpty() },
                     repeatType = jsonObject.getString("repeatType"),
                     repeatInterval = jsonObject.getInt("repeatInterval"),
+                    alertLevel = jsonObject.optString("alertLevel", "LOW"),
                     createdAt = jsonObject.getLong("createdAt")
                 )
             } catch (e: JSONException) {

@@ -32,6 +32,7 @@ import com.reminder.app.data.VibrationPattern
 import com.reminder.app.data.VibrationIntensity
 import com.reminder.app.data.SoundType
 import com.reminder.app.utils.MeetingModeManager
+import com.reminder.app.utils.ReminderSounds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -233,7 +234,7 @@ fun AlertLevelConfiguration(
     alertLevelConfig: AlertLevelConfig,
     onConfigChanged: (AlertConfig) -> Unit
 ) {
-    
+    val context = LocalContext.current
     val alertConfig = getAlertConfigForLevel(alertLevelConfig, alertLevel)
     
     Card {
@@ -367,46 +368,63 @@ fun AlertLevelConfiguration(
                         Spacer(modifier = Modifier.height(6.dp))
                         
                         // Sound Type Selection
-                        Text(
-                            text = "Type",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            SoundType.values().filter { it != SoundType.CUSTOM && it != SoundType.URGENT }.forEach { type ->
-                                Row(
-                                    modifier = Modifier
-                                        .selectable(
-                                            selected = alertConfig.sound.type == type,
-                                            onClick = {
-                                                val newConfig = alertConfig.copy(
-                                                    sound = alertConfig.sound.copy(type = type)
-                                                )
-                                                onConfigChanged(newConfig)
-                                            }
-                                        ),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = alertConfig.sound.type == type,
-                                        onClick = null
+                            Text(
+                                text = "Type",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = {
+                                    ReminderSounds.playPreview(
+                                        context,
+                                        alertConfig.sound.type,
+                                        alertConfig.sound.volume
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = when (type.name) {
-                                            "CHIME" -> "Chime"
-                                            "GENTLE" -> "Gentle"
-                                            "CUSTOM" -> "Custom"
-                                            "ALARM" -> "Alarm"
-                                            else -> type.name.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontSize = 9.sp
-                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("▶ Test sound", fontSize = 11.sp)
+                            }
+                        }
+                        ReminderSounds.choices().chunked(2).forEach { rowChoices ->
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                rowChoices.forEach { choice ->
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .selectable(
+                                                selected = alertConfig.sound.type == choice.type,
+                                                onClick = {
+                                                    val newConfig = alertConfig.copy(
+                                                        sound = alertConfig.sound.copy(type = choice.type)
+                                                    )
+                                                    onConfigChanged(newConfig)
+                                                    ReminderSounds.playPreview(
+                                                        context,
+                                                        choice.type,
+                                                        alertConfig.sound.volume
+                                                    )
+                                                }
+                                            ),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = alertConfig.sound.type == choice.type,
+                                            onClick = null,
+                                            modifier = Modifier.scale(0.75f)
+                                        )
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Text(
+                                            text = choice.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontSize = 10.sp
+                                        )
+                                    }
                                 }
                             }
                         }

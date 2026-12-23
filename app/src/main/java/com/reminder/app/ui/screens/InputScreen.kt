@@ -70,6 +70,7 @@ import com.reminder.app.utils.AttachmentLocation
 import com.reminder.app.utils.MapLauncher
 import com.reminder.app.utils.DatePreset
 import com.reminder.app.utils.ReminderDateUtils
+import com.reminder.app.utils.ReminderSounds
 import com.reminder.app.utils.VoiceDateTimeParser
 import com.reminder.app.viewmodel.ReminderViewModel
 import com.reminder.app.MainActivity
@@ -86,9 +87,13 @@ import com.reminder.app.data.RepeatType
 import com.reminder.app.data.AlertLevel
 import com.reminder.app.data.AlertType
 import com.reminder.app.data.Reminder
+import com.reminder.app.data.TodoItem
+import com.reminder.app.data.TodoItemCodec
 import com.reminder.app.data.TriggerPoint
 import com.reminder.app.data.TriggerType
 import com.reminder.app.ui.components.SimplifiedAlertTimingSelector
+import com.reminder.app.ui.components.TodoListDialog
+import com.reminder.app.ui.components.TodoSummaryCard
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1061,8 +1066,13 @@ fun InputScreen(
         val markers = listOf("📎 File: ", "📍 Location: ")
             .map { raw.indexOf(it) }
             .filter { it >= 0 }
+        // No attachment/location marker: this is all user text. Return it as-is
+        // so trailing newlines survive and the user can add the next line/item.
+        if (markers.isEmpty()) return raw
         val cut = markers.minOrNull() ?: raw.length
-        return raw.substring(0, cut).removeSuffix("\n\n").removeSuffix("\n")
+        // mergeUserText joins the user text and attachment blocks with exactly
+        // one "\n\n" separator. Strip only that separator, not user newlines.
+        return raw.substring(0, cut).removeSuffix("\n\n")
     }
 
     fun mergeUserText(newText: String): String {
@@ -1281,6 +1291,14 @@ fun InputScreen(
     var alertConfig by remember { mutableStateOf(AlertConfig()) }
     var repeatPattern by remember { mutableStateOf(RepeatPattern()) }
     var alertLevel by remember { mutableStateOf(AlertLevel.LOW) }
+    // Checklist state (stored as JSON in Reminder.todoItems)
+    var todoItems by remember { mutableStateOf<List<TodoItem>>(emptyList()) }
+    var showTodoDialog by remember { mutableStateOf(false) }
+
+    // Stop a sound preview when leaving the editor
+    DisposableEffect(Unit) {
+        onDispose { ReminderSounds.stopPreview() }
+    }
     
     // State for simplified components
     var selectedTriggerPoint by remember { mutableStateOf<TriggerPoint?>(TriggerPoint(TriggerType.AT_DUE_TIME)) }
@@ -1388,6 +1406,7 @@ fun InputScreen(
                         whenDay = reminder.whenDay ?: ""
                         whenTime = reminder.whenTime ?: ""
                         alertConfig = reminder.getAlertConfigData()
+                        todoItems = reminder.getTodoList()
                         repeatPattern = reminder.getRepeatPatternData()
                         leadUpDays = reminder.getRepeatPatternData().leadUpDays
                         alertLevel = reminder.getAlertLevelEnum()
@@ -1500,6 +1519,7 @@ fun InputScreen(
                         whenDay = freshReminder.whenDay ?: ""
                         whenTime = freshReminder.whenTime ?: ""
                         alertConfig = freshReminder.getAlertConfigData()
+                        todoItems = freshReminder.getTodoList()
                         repeatPattern = freshReminder.getRepeatPatternData()
                         leadUpDays = freshReminder.getRepeatPatternData().leadUpDays
                         alertLevel = freshReminder.getAlertLevelEnum()
@@ -1717,7 +1737,8 @@ fun InputScreen(
                                     triggerPoints = triggerPointsJson, // Store the selected trigger point
                                     alertConfig = alertConfigJson,
                                     repeatPattern = repeatPatternJson,
-                                    alertLevel = alertLevel.name
+                                    alertLevel = alertLevel.name,
+                                    todoItems = TodoItemCodec.encode(todoItems)
                                 )
                                 
                                 if (reminderId != null) {
@@ -1911,33 +1932,41 @@ fun InputScreen(
                     
                     Spacer(modifier = Modifier.height(8.dp))
                     
-                    // Single content field (typing + voice) - expandable up to 5 lines with smaller font
+                    // Single content field (typing + voice) - expandable multi-line input
                     OutlinedTextField(
                         value = userTextOf(content),
                         onValueChange = { content = mergeUserText(it) },
                         label = {
                             Text(
                                 text = "What do you need?",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp // Small font for better readability
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 14.sp
                                 )
                             )
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        maxLines = 5, // Expandable up to 5 lines for longer content
+                        maxLines = 10, // Expandable for multi-line items
                         textStyle = androidx.compose.ui.text.TextStyle(
                             fontSize = 14.sp // Slightly larger font for better readability
                         ),
                         placeholder = {
                             Text(
-                                text = "e.g., Call mom tomorrow at 3pm",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp // Smaller placeholder text
+                                text = "e.g., Call mom tomorrow at 3pm\nAdd one item per line",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp // Same size as typed text
                                 )
                             )
                         }
                     )
-                    
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    TodoSummaryCard(
+                        items = todoItems,
+                        onItemsChange = { todoItems = it },
+                        onOpenDialog = { showTodoDialog = true }
+                    )
+
                     // Simple File Picker
                     FileAttachmentComponent(
                         attachedFiles = attachedFiles,
@@ -2549,6 +2578,78 @@ fun InputScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    // Sound strength choice (part of the per-reminder Alert style)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🔊 Sound",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        TextButton(
+                            onClick = {
+                                ReminderSounds.playPreview(
+                                    context,
+                                    alertConfig.sound.type,
+                                    alertConfig.sound.volume
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("▶ Test sound", fontSize = 12.sp)
+                        }
+                    }
+                    val soundChoices = ReminderSounds.choices()
+                    soundChoices.chunked(2).forEach { rowChoices ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowChoices.forEach { choice ->
+                                FilterChip(
+                                    selected = alertConfig.sound.type == choice.type &&
+                                            alertConfig.sound.enabled,
+                                    onClick = {
+                                        alertConfig = alertConfig.copy(
+                                            sound = alertConfig.sound.copy(
+                                                enabled = true,
+                                                type = choice.type
+                                            ),
+                                            vibration = alertConfig.vibration.copy(enabled = true)
+                                        )
+                                        ReminderSounds.playPreview(
+                                            context,
+                                            choice.type,
+                                            alertConfig.sound.volume
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    label = {
+                                        Text(
+                                            choice.label,
+                                            fontSize = 11.sp,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = if (alertConfig.sound.enabled)
+                            "Tap a sound to choose it and hear a preview. Test sound plays it once."
+                        else
+                            "Visual only is selected. Pick a sound to switch back to With sound.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
                     Spacer(modifier = Modifier.height(4.dp))
 
                     // Repeating alert: fire N times, every X minutes
@@ -2861,6 +2962,15 @@ fun InputScreen(
         )
     }
     
+    // To-do list popup
+    if (showTodoDialog) {
+        TodoListDialog(
+            items = todoItems,
+            onItemsChange = { todoItems = it },
+            onDismiss = { showTodoDialog = false }
+        )
+    }
+
     // Alert Settings Screen Navigation
     if (showAlertSettings) {
         AlertSettingsScreenFixed(

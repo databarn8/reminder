@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,6 +39,8 @@ import com.reminder.app.data.VibrationPattern
 import com.reminder.app.data.SoundConfig
 import com.reminder.app.data.SoundType
 import com.reminder.app.utils.ScreenFlashManager
+import com.reminder.app.utils.ScreenFlashOverlay
+import com.reminder.app.utils.ReminderSounds
 import com.reminder.app.data.Reminder
 import com.reminder.app.utils.NotificationScheduler
 import com.reminder.app.utils.MeetingModeManager
@@ -76,7 +79,17 @@ class AlarmActivity : ComponentActivity() {
         fun stopAllSoundsGlobally() {
             android.util.Log.d("AlarmActivity", "=== GLOBAL SOUND STOP REQUESTED ===")
             globalSoundStopRequested = true
-            
+            stopActiveSounds()
+            android.util.Log.d("AlarmActivity", "=== GLOBAL SOUND STOP COMPLETED ===")
+        }
+
+        /**
+         * Stops whatever is currently playing without marking the alarm as
+         * stopped. playAlarmSound() needs this before starting the new sound:
+         * calling stopAllSoundsGlobally() there set the stop flag and made the
+         * sound play only once (or not at all) and suppressed every repeat.
+         */
+        private fun stopActiveSounds() {
             // Stop active media player
             activeMediaPlayer?.let { player ->
                 try {
@@ -89,7 +102,7 @@ class AlarmActivity : ComponentActivity() {
                 }
             }
             activeMediaPlayer = null
-            
+
             // Stop active ringtone
             activeRingtone?.let { ringtone ->
                 try {
@@ -100,7 +113,7 @@ class AlarmActivity : ComponentActivity() {
                 }
             }
             activeRingtone = null
-            
+
             // Clear all pending callbacks
             activeHandler?.let { handler ->
                 handler.removeCallbacksAndMessages(null)
@@ -108,7 +121,7 @@ class AlarmActivity : ComponentActivity() {
             }
             activeHandler = null
             activeSoundRunnable = null
-            
+
             // Also stop ScreenFlashManager sounds
             try {
                 ScreenFlashManager.stopAllSounds()
@@ -116,8 +129,6 @@ class AlarmActivity : ComponentActivity() {
             } catch (e: Exception) {
                 android.util.Log.e("AlarmActivity", "Global: Error stopping ScreenFlashManager sounds: ${e.message}")
             }
-            
-            android.util.Log.d("AlarmActivity", "=== GLOBAL SOUND STOP COMPLETED ===")
         }
         
         // Reset global state when new alarm starts
@@ -186,31 +197,36 @@ class AlarmActivity : ComponentActivity() {
         
         setContent {
             ReminderAppTheme {
-                AlarmScreen(
-                    title = title,
-                    content = content,
-                    alertLevel = alertLevel,
-                    alertConfig = alertConfig,
-                    onDismiss = { dismissAlarm() },
-                    onStopSound = {
-                        if (isTestSoundStop) {
-                            android.util.Log.d("AlarmActivity", "=== TEST STOP SOUND TRIGGERED FROM UI ===")
-                        }
-                        stopAlarmSoundOnly()
-                    },
-                    alarmCount = alarmCount,
-                    maxAlarms = maxAlarms,
-                    repeatIndex = repeatIndex,
-                    repeatTotal = repeatTotal,
-                    repeatIntervalMinutes = repeatIntervalMin,
-                    onStopRepeating = { stopRepeatingAlerts(reminderId, repeatIndex) }
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AlarmScreen(
+                        title = title,
+                        content = content,
+                        alertLevel = alertLevel,
+                        alertConfig = alertConfig,
+                        onDismiss = { dismissAlarm() },
+                        onStopSound = {
+                            if (isTestSoundStop) {
+                                android.util.Log.d("AlarmActivity", "=== TEST STOP SOUND TRIGGERED FROM UI ===")
+                            }
+                            stopAlarmSoundOnly()
+                        },
+                        alarmCount = alarmCount,
+                        maxAlarms = maxAlarms,
+                        repeatIndex = repeatIndex,
+                        repeatTotal = repeatTotal,
+                        repeatIntervalMinutes = repeatIntervalMin,
+                        onStopRepeating = { stopRepeatingAlerts(reminderId, repeatIndex) }
+                    )
+                    // Draw the flash over the alarm screen too; previously it only
+                    // lived in MainActivity and relied on the overlay permission.
+                    ScreenFlashOverlay()
+                }
             }
         }
         
         // Start repeating alarm
         if (!isTestSoundStop) {
-            startRepeatingAlarm(alertConfig, alertLevel)
+            startRepeatingAlarm(alertConfig, alertLevel, reminderId)
         } else {
             android.util.Log.d("AlarmActivity", "=== SKIPPING ALARM START FOR TEST ===")
         }
@@ -221,7 +237,7 @@ class AlarmActivity : ComponentActivity() {
         // which is called when reminders are first created
     }
     
-    private fun startRepeatingAlarm(alertConfig: AlertConfig, alertLevel: AlertLevel) {
+    private fun startRepeatingAlarm(alertConfig: AlertConfig, alertLevel: AlertLevel, reminderId: Int = -1) {
         if (isAlarmDismissed) return
         
         // Reset global sound state for new alarm
@@ -250,7 +266,9 @@ class AlarmActivity : ComponentActivity() {
         // Always cancel notification to avoid confusion when alarm is active
         try {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            notificationManager.cancel(0) // Use 0 as default notification ID since we don't need specific reminder ID
+            // The scheduler posts with the reminder id; older code also used 0.
+            if (reminderId >= 0) notificationManager.cancel(reminderId)
+            notificationManager.cancel(0)
             android.util.Log.d("AlarmActivity", "Cancelled notification to avoid confusion with alarm screen")
         } catch (e: Exception) {
             android.util.Log.e("AlarmActivity", "Error cancelling notification: ${e.message}")
@@ -297,12 +315,17 @@ class AlarmActivity : ComponentActivity() {
             
             android.util.Log.d("AlarmActivity", "Triggering flash for $alertLevel with color: $flashColor")
             
+            // Visual flash only here: AlarmActivity already plays the configured
+            // sound and vibration, so do not add ScreenFlashManager's default
+            // notification sound/vibration (which ignored "Visual only").
             ScreenFlashManager.triggerFlash(
                 this,
                 flashColor,
-                300,
-                1,
-                200
+                350,
+                5,
+                150,
+                playSound = false,
+                vibrate = false
             )
         } catch (e: Exception) {
             android.util.Log.e("AlarmActivity", "Screen flash failed: ${e.message}")
@@ -317,60 +340,23 @@ class AlarmActivity : ComponentActivity() {
                 return
             }
             
-            // Stop any existing sound globally first
-            stopAllSoundsGlobally()
+            // Stop any existing sound first, without flipping the stop flag.
+            stopActiveSounds()
             
             // First try to use the configured sound type
             val alarmUri = if (soundConfig.enabled) {
-                when (soundConfig.type) {
-                    SoundType.CHIME -> {
-                        // Try to use custom chime sound
-                        try {
-                            android.net.Uri.parse("android.resource://${packageName}/${com.reminder.app.R.raw.gentle_chime}")
-                        } catch (e: Exception) {
-                            android.util.Log.e("AlarmActivity", "Could not load chime sound: ${e.message}")
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                        }
-                    }
-                    SoundType.GENTLE -> {
-                        // Try to use gentle sound
-                        try {
-                            android.net.Uri.parse("android.resource://${packageName}/${com.reminder.app.R.raw.soft_bell}")
-                        } catch (e: Exception) {
-                            android.util.Log.e("AlarmActivity", "Could not load gentle sound: ${e.message}")
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                        }
-                    }
-                    SoundType.ALARM -> {
-                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    }
-                    SoundType.URGENT -> {
-                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    }
-                    else -> {
-                        // Fallback to alert level based sounds
-                        val soundResourceId = when (alertLevel) {
-                            AlertLevel.LOW -> com.reminder.app.R.raw.gentle_chime
-                            AlertLevel.HIGH -> com.reminder.app.R.raw.soft_bell
-                            AlertLevel.URGENT -> com.reminder.app.R.raw.urgent_alarm
-                        }
-                        try {
-                            android.net.Uri.parse("android.resource://${packageName}/${soundResourceId}")
-                        } catch (e: Exception) {
-                            android.util.Log.e("AlarmActivity", "Could not load custom sound: ${e.message}")
-                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                        }
-                    }
+                val soundResourceId = ReminderSounds.rawResFor(soundConfig.type, alertLevel)
+                try {
+                    android.net.Uri.parse("android.resource://${packageName}/$soundResourceId")
+                } catch (e: Exception) {
+                    android.util.Log.e("AlarmActivity", "Could not load sound for ${soundConfig.type}: ${e.message}")
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 }
             } else {
                 // Sound disabled, use fallback based on alert level
-                val soundResourceId = when (alertLevel) {
-                    AlertLevel.LOW -> com.reminder.app.R.raw.gentle_chime
-                    AlertLevel.HIGH -> com.reminder.app.R.raw.soft_bell
-                    AlertLevel.URGENT -> com.reminder.app.R.raw.urgent_alarm
-                }
+                val soundResourceId = ReminderSounds.rawResFor(SoundType.GENTLE, alertLevel)
                 try {
-                    android.net.Uri.parse("android.resource://${packageName}/${soundResourceId}")
+                    android.net.Uri.parse("android.resource://${packageName}/$soundResourceId")
                 } catch (e: Exception) {
                     android.util.Log.e("AlarmActivity", "Could not load custom sound: ${e.message}")
                     RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -592,6 +578,15 @@ fun AlarmScreen(
     val context = LocalContext.current
     var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
     var repeatsStopped by remember { mutableStateOf(false) }
+    // Keeps the STOP SOUND button visibly marked as pressed/stopped after the
+    // user has stopped the sound, instead of looking unchanged.
+    var soundStopped by remember { mutableStateOf(false) }
+    fun stopSoundAndMark() {
+        if (!soundStopped) {
+            soundStopped = true
+            onStopSound()
+        }
+    }
     val repeatEndless = repeatTotal < 0
     val repeatRemaining = if (repeatsStopped) 0 else (repeatTotal - (repeatIndex + 1)).coerceAtLeast(0)
     
@@ -626,7 +621,7 @@ fun AlarmScreen(
                 detectTapGestures(
                     onPress = { _ ->
                         android.util.Log.d("AlarmActivity", "=== SCREEN TOUCHED (POINTER INPUT) - CALLING STOP SOUND ===")
-                        onStopSound()
+                        stopSoundAndMark()
                     }
                 )
             },
@@ -638,7 +633,7 @@ fun AlarmScreen(
                 .clip(RoundedCornerShape(16.dp))
                 .clickable {
                     android.util.Log.d("AlarmActivity", "=== CARD CLICKED - CALLING STOP SOUND ===")
-                    onStopSound()
+                    stopSoundAndMark()
                 },
             colors = CardDefaults.cardColors(
                 containerColor = Color.White
@@ -780,25 +775,28 @@ fun AlarmScreen(
                     onClick = {
                         // Just stop the sound without dismissing the alarm
                         android.util.Log.d("AlarmActivity", "=== STOP SOUND BUTTON PRESSED - CALLING STOP SOUND ===")
-                        onStopSound()
+                        stopSoundAndMark()
                     },
+                    enabled = !soundStopped,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(80.dp), // Made button taller for easier tapping
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.Black, // Changed to black for high contrast
-                        contentColor = Color.White
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFF2E7D32), // stopped state = green
+                        disabledContentColor = Color.White
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp) // Added elevation for better visibility
                 ) {
                     Icon(
-                        Icons.Default.Stop,
-                        contentDescription = "Stop Sound",
+                        imageVector = if (soundStopped) Icons.Default.Check else Icons.Default.Stop,
+                        contentDescription = if (soundStopped) "Sound Stopped" else "Stop Sound",
                         modifier = Modifier.size(24.dp) // Made icon larger
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "STOP SOUND",
+                        text = if (soundStopped) "✓ SOUND STOPPED" else "STOP SOUND",
                         fontSize = 18.sp, // Made text larger
                         fontWeight = FontWeight.Bold
                     )

@@ -32,7 +32,8 @@ data class Reminder(
     val deletedDate: Long? = null, // When the reminder was marked as deleted
     val isCompleted: Boolean = false,     // Track if task is completed
     val completedDate: Long? = null,       // When the task was marked as completed
-    val completionNotes: String? = null       // Optional notes about completion
+    val completionNotes: String? = null,  // Optional notes about completion
+    val todoItems: String? = null          // JSON array of TodoItem (checklist)
 ) {
     fun getTriggerPointsList(): List<TriggerPoint> {
         return try {
@@ -59,6 +60,8 @@ data class Reminder(
             AlertConfig() // Fallback to default
         }
     }
+
+    fun getTodoList(): List<TodoItem> = TodoItemCodec.parse(todoItems)
     
     fun getAlertLevelEnum(): AlertLevel {
         return try {

@@ -93,7 +93,7 @@ data class AlertConfig(
                 ),
                 sound = SoundConfig(
                     enabled = true,
-                    type = SoundType.ALARM,
+                    type = SoundType.URGENT,
                     volume = 1.0f,
                     repeatCount = 8
                 )
@@ -211,11 +211,11 @@ data class SoundConfig(
 
 @Serializable
 enum class SoundType {
-    CHIME,        // System default notification sound
-    ALARM,        // System alarm sound
-    GENTLE,       // Soft notification sound
-    URGENT,       // Loud attention sound
-    CUSTOM         // User-selected sound (future)
+    CHIME,        // Soft
+    ALARM,        // Strong
+    GENTLE,       // Very soft
+    URGENT,       // Super strong
+    CUSTOM        // User-selected sound (future)
 }
 
 
