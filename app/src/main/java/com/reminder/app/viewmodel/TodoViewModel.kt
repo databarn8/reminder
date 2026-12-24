@@ -92,7 +92,13 @@ class TodoViewModel(
         }
     }
 
-    fun addTodos(listId: String, lines: List<String>, deadline: Long?, note: String? = null) {
+    fun addTodos(
+        listId: String,
+        lines: List<String>,
+        deadline: Long?,
+        note: String? = null,
+        isWork: Boolean = false
+    ) {
         if (lines.isEmpty()) return
         val cleanNote = note?.trim()?.ifBlank { null }
         viewModelScope.launch {
@@ -109,7 +115,8 @@ class TodoViewModel(
                         listId = listId,
                         note = cleanNote,
                         updatedAt = now,
-                        originalDeadline = deadline
+                        originalDeadline = deadline,
+                        isWork = isWork
                     )
                 )
             }

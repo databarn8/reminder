@@ -20,9 +20,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.reminder.app.data.TodoListRecord
 import com.reminder.app.data.TodoRecord
+import com.reminder.app.data.TodoSubtask
+import com.reminder.app.data.TodoSubtaskCodec
 import com.reminder.app.data.todoLinesFromInput
 import com.reminder.app.utils.formatTodoDeadline
 import com.reminder.app.utils.formatTodoDueDay
@@ -227,7 +231,7 @@ fun TodoListScreen(
                 viewModel.deleteTodo(todo)
                 showTaskEditor = false
             },
-            onSave = { textLines, deadline, note, originalDeadline ->
+            onSave = { textLines, deadline, note, originalDeadline, subtasks, isWork ->
                 val current = editingTodo
                 val cleanNote = note?.trim()?.ifBlank { null }
                 if (current != null) {
@@ -238,12 +242,14 @@ fun TodoListScreen(
                                 text = text,
                                 deadline = deadline,
                                 note = cleanNote,
-                                originalDeadline = originalDeadline
+                                originalDeadline = originalDeadline,
+                                subtasks = TodoSubtaskCodec.encode(subtasks),
+                                isWork = isWork
                             )
                         )
                     }
                 } else {
-                    viewModel.addTodos(selectedList.id, textLines, deadline, cleanNote)
+                    viewModel.addTodos(selectedList.id, textLines, deadline, cleanNote, isWork)
                 }
                 showTaskEditor = false
             }
@@ -679,7 +685,12 @@ private fun TodoListDetail(
                             todo = todo,
                             onCheckedChange = { viewModel.setDone(todo.id, it) },
                             onEdit = { onEditTask(todo) },
-                            onDelete = { viewModel.deleteTodo(todo) }
+                            onDelete = { viewModel.deleteTodo(todo) },
+                            onSubtasksChange = { subs ->
+                                viewModel.updateTodo(
+                                    todo.copy(subtasks = TodoSubtaskCodec.encode(subs))
+                                )
+                            }
                         )
                     }
                 }
@@ -693,9 +704,11 @@ private fun TodoRow(
     todo: TodoRecord,
     onCheckedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onSubtasksChange: (List<TodoSubtask>) -> Unit = {}
 ) {
     val overdue = isTodoOverdue(todo.deadline, todo.done)
+    val subtasks = remember(todo.subtasks) { todo.subtaskList() }
     val overdueBackground = if (isSystemInDarkTheme()) Color(0xFF4A2F1F) else Color(0xFFFFF0D9)
     Card(
         modifier = Modifier
@@ -731,6 +744,15 @@ private fun TodoRow(
                     color = if (todo.done) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.onSurface
                 )
+                if (todo.isWork) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "💼 Work",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 Column(
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
@@ -770,6 +792,39 @@ private fun TodoRow(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+                    if (subtasks.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        subtasks.forEach { sub ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onSubtasksChange(
+                                            subtasks.map {
+                                                if (it.id == sub.id) it.copy(done = !it.done) else it
+                                            }
+                                        )
+                                    }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (sub.done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                    contentDescription = if (sub.done) "Detailed task done" else "Detailed task not done",
+                                    tint = if (sub.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = sub.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    textDecoration = if (sub.done) TextDecoration.LineThrough else TextDecoration.None,
+                                    color = if (sub.done) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     val checkedLabel = if (todo.done) {
@@ -875,7 +930,7 @@ private fun TodoEditDialog(
     listTitle: String,
     onDismiss: () -> Unit,
     onDelete: (TodoRecord) -> Unit,
-    onSave: (List<String>, Long?, String?, Long?) -> Unit
+    onSave: (List<String>, Long?, String?, Long?, List<TodoSubtask>, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var text by remember(todo?.id) { mutableStateOf(todo?.text ?: "") }
@@ -884,6 +939,11 @@ private fun TodoEditDialog(
         mutableStateOf(todo?.originalDeadline ?: todo?.deadline)
     }
     var note by remember(todo?.id) { mutableStateOf(todo?.note ?: "") }
+    var subtasks by remember(todo?.id) { mutableStateOf(todo?.subtaskList().orEmpty()) }
+    var newSubtask by remember(todo?.id) { mutableStateOf("") }
+    var isWork by remember(todo?.id) {
+        mutableStateOf(todo?.isWork ?: listTitle.equals("Work", ignoreCase = true))
+    }
     val isEdit = todo != null
 
     fun applyDeadline(newDeadline: Long?) {
@@ -949,6 +1009,97 @@ private fun TodoEditDialog(
                     maxLines = 5,
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                FilterChip(
+                    selected = isWork,
+                    onClick = { isWork = !isWork },
+                    label = { Text("💼 Work", fontSize = 12.sp) }
+                )
+                if (!isEdit) {
+                    Text(
+                        text = "After adding, tap the task to add detailed items.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (isEdit) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Detailed tasks",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (subtasks.isEmpty()) {
+                        Text(
+                            text = "No detailed tasks yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    subtasks.forEach { sub ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = sub.done,
+                                onCheckedChange = { checked ->
+                                    subtasks = subtasks.map {
+                                        if (it.id == sub.id) it.copy(done = checked) else it
+                                    }
+                                }
+                            )
+                            Text(
+                                text = sub.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                textDecoration = if (sub.done) TextDecoration.LineThrough else TextDecoration.None,
+                                color = if (sub.done) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { subtasks = subtasks.filter { it.id != sub.id } },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Delete detailed task",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newSubtask,
+                            onValueChange = { newSubtask = it },
+                            placeholder = { Text("Add detailed task…", fontSize = 13.sp) },
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp)
+                        )
+                        Button(
+                            onClick = {
+                                val lines = todoLinesFromInput(newSubtask)
+                                if (lines.isNotEmpty()) {
+                                    subtasks = subtasks + lines.map { TodoSubtask(text = it) }
+                                    newSubtask = ""
+                                }
+                            },
+                            enabled = newSubtask.isNotBlank(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("+ Add item", fontSize = 11.sp)
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Note (optional — what was done)",
@@ -1064,9 +1215,9 @@ private fun TodoEditDialog(
                     Button(
                         onClick = {
                             if (isEdit) {
-                                onSave(listOf(text), deadline, note, originalDeadline)
+                                onSave(listOf(text), deadline, note, originalDeadline, subtasks, isWork)
                             } else {
-                                onSave(todoLinesFromInput(text), deadline, note, originalDeadline)
+                                onSave(todoLinesFromInput(text), deadline, note, originalDeadline, emptyList(), isWork)
                             }
                         },
                         enabled = text.isNotBlank()
