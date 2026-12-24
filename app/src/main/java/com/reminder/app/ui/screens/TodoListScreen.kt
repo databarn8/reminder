@@ -403,7 +403,7 @@ private fun TodoListCard(
     val overdue = nextDeadline != null && nextDeadline < System.currentTimeMillis()
     val isWorkList = list.title.contains("work", ignoreCase = true) ||
             (todos.isNotEmpty() && todos.all { it.isWork })
-    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1F3440) else Color(0xFFE7F3FF)
+    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1E4630) else Color(0xFFD6F5E0)
 
     Card(
         modifier = Modifier
@@ -718,7 +718,7 @@ private fun TodoRow(
     val overdue = isTodoOverdue(todo.deadline, todo.done)
     val subtasks = remember(todo.subtasks) { todo.subtaskList() }
     val overdueBackground = if (isSystemInDarkTheme()) Color(0xFF4A2F1F) else Color(0xFFFFF0D9)
-    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1F3440) else Color(0xFFE7F3FF)
+    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1E4630) else Color(0xFFD6F5E0)
     Card(
         modifier = Modifier
             .fillMaxWidth()

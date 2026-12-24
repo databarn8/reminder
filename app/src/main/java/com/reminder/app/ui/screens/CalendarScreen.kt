@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Home
@@ -55,6 +55,14 @@ private fun todoDate(todo: TodoRecord): LocalDate? =
 
 private fun todosOnDate(todos: List<TodoRecord>, date: LocalDate): List<TodoRecord> =
     todos.filter { todoDate(it) == date }
+
+@Composable
+private fun todoAccentColor(): Color =
+    if (isSystemInDarkTheme()) Color(0xFF4DB6AC) else Color(0xFF00796B)
+
+@Composable
+private fun todoDayContainerColor(): Color =
+    if (isSystemInDarkTheme()) Color(0xFF123C3A) else Color(0xFFE0F2F1)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -455,7 +463,7 @@ fun WeeklyView(
                             containerColor = when {
                                 isToday -> MaterialTheme.colorScheme.primaryContainer
                                 dayReminders.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer
-                                dayTodos.isNotEmpty() -> MaterialTheme.colorScheme.tertiaryContainer
+                                dayTodos.isNotEmpty() -> todoDayContainerColor()
                                 else -> MaterialTheme.colorScheme.surface
                             }
                         ),
@@ -498,16 +506,17 @@ fun WeeklyView(
                                     modifier = Modifier.padding(top = 2.dp)
                                 ) {
                                     Icon(
-                                        Icons.Default.CheckCircle,
+                                        Icons.Default.Checklist,
                                         contentDescription = "To-dos",
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(10.dp)
+                                        tint = todoAccentColor(),
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         text = "${dayTodos.size}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 8.sp,
-                                        color = MaterialTheme.colorScheme.tertiary
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = todoAccentColor()
                                     )
                                 }
                             }
@@ -642,7 +651,41 @@ fun MonthlyView(
                     )
                 }
             }
-            
+
+            // Legend so the to-do icon on day cells is easy to recognise
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Reminders",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Icon(
+                    Icons.Default.Checklist,
+                    contentDescription = null,
+                    tint = todoAccentColor(),
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "To-dos (deadline day)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             LazyVerticalGrid(
                 columns = GridCells.Fixed(7),
                 modifier = Modifier.fillMaxWidth(),
@@ -671,12 +714,12 @@ fun MonthlyView(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(1f),
+                                .aspectRatio(0.92f),
                             colors = CardDefaults.cardColors(
                                 containerColor = when {
                                     isToday -> MaterialTheme.colorScheme.primaryContainer
                                     dayReminders.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer
-                                    dayTodos.isNotEmpty() -> MaterialTheme.colorScheme.tertiaryContainer
+                                    dayTodos.isNotEmpty() -> todoDayContainerColor()
                                     else -> MaterialTheme.colorScheme.surface
                                 }
                             ),
@@ -753,21 +796,28 @@ fun MonthlyView(
                                     }
                                     if (dayTodos.isNotEmpty()) {
                                         Row(
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .background(
+                                                    todoAccentColor().copy(alpha = 0.18f),
+                                                    RoundedCornerShape(8.dp)
+                                                )
+                                                .padding(horizontal = 4.dp, vertical = 1.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            modifier = Modifier.padding(top = 2.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             Icon(
-                                                Icons.Default.CheckCircle,
-                                                contentDescription = "To-dos",
-                                                tint = MaterialTheme.colorScheme.tertiary,
-                                                modifier = Modifier.size(10.dp)
+                                                Icons.Default.Checklist,
+                                                contentDescription = "To-dos due this day",
+                                                tint = todoAccentColor(),
+                                                modifier = Modifier.size(15.dp)
                                             )
                                             Text(
                                                 text = "${dayTodos.size}",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontSize = 7.sp,
-                                                color = MaterialTheme.colorScheme.tertiary
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = todoAccentColor()
                                             )
                                         }
                                     }
@@ -952,15 +1002,16 @@ fun YearlyView(
                                     modifier = Modifier.padding(top = 2.dp)
                                 ) {
                                     Icon(
-                                        Icons.Default.CheckCircle,
+                                        Icons.Default.Checklist,
                                         contentDescription = "To-dos",
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(12.dp)
+                                        tint = todoAccentColor(),
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
                                         text = "${monthTodos.size}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.tertiary
+                                        fontWeight = FontWeight.Bold,
+                                        color = todoAccentColor()
                                     )
                                 }
                             }
@@ -986,7 +1037,7 @@ fun TodoCalendarItem(
     } else {
         "No deadline"
     }
-    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1F3440) else Color(0xFFE7F3FF)
+    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1E4630) else Color(0xFFD6F5E0)
 
     Card(
         modifier = Modifier
@@ -1004,10 +1055,10 @@ fun TodoCalendarItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Default.CheckCircle,
+                imageVector = Icons.Default.Checklist,
                 contentDescription = "To-do",
-                tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(20.dp)
+                tint = todoAccentColor(),
+                modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
