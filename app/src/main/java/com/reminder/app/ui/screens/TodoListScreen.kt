@@ -5,6 +5,7 @@ package com.reminder.app.ui.screens
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -24,13 +26,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.reminder.app.data.TodoListRecord
 import com.reminder.app.data.TodoRecord
 import com.reminder.app.data.todoLinesFromInput
 import com.reminder.app.utils.formatTodoDeadline
@@ -39,7 +42,6 @@ import com.reminder.app.viewmodel.TodoViewModel
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Calendar
-import java.util.UUID
 
 private enum class TodoFilter(val label: String) {
     ALL("All"),
@@ -49,6 +51,16 @@ private enum class TodoFilter(val label: String) {
     THIRTY_DAYS("30 days"),
     DONE("Done")
 }
+
+private fun filterTodos(all: List<TodoRecord>, filter: TodoFilter, todayEnd: Long): List<TodoRecord> =
+    when (filter) {
+        TodoFilter.ALL -> all
+        TodoFilter.DONE -> all.filter { it.done }
+        TodoFilter.TODAY -> all.filter { !it.done && it.deadline != null && it.deadline < todayEnd }
+        TodoFilter.THREE_DAYS -> all.filter { !it.done && it.deadline != null && it.deadline < todayEnd + 2 * 86_400_000L }
+        TodoFilter.SEVEN_DAYS -> all.filter { !it.done && it.deadline != null && it.deadline < todayEnd + 6 * 86_400_000L }
+        TodoFilter.THIRTY_DAYS -> all.filter { !it.done && it.deadline != null && it.deadline < todayEnd + 29 * 86_400_000L }
+    }
 
 private fun pickDeadline(context: Context, initial: Long?, onPicked: (Long) -> Unit) {
     val cal = Calendar.getInstance().apply { timeInMillis = initial ?: System.currentTimeMillis() }
@@ -69,51 +81,181 @@ private fun pickDeadline(context: Context, initial: Long?, onPicked: (Long) -> U
     }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * To-do lists overview -> tap a list to see and edit its tasks.
+ * Every task has its own optional deadline; setting it auto-creates a linked reminder.
+ */
 @Composable
 fun TodoListScreen(
     viewModel: TodoViewModel,
     onBack: () -> Unit,
-    onHomeClick: () -> Unit = {}
+    onHomeClick: () -> Unit = {},
+    openTodoId: String? = null
 ) {
-    val items by viewModel.items.collectAsState()
-    var filter by remember { mutableStateOf(TodoFilter.ALL) }
-    var showEditor by remember { mutableStateOf(false) }
+    val lists by viewModel.lists.collectAsState()
+    val allTodos by viewModel.items.collectAsState()
+
+    var selectedListId by remember { mutableStateOf<String?>(null) }
+    var showArchived by remember { mutableStateOf(false) }
+    var showNameDialog by remember { mutableStateOf(false) }
+    var editingList by remember { mutableStateOf<TodoListRecord?>(null) }
+    var archiveTarget by remember { mutableStateOf<TodoListRecord?>(null) }
+    var showTaskEditor by remember { mutableStateOf(false) }
     var editingTodo by remember { mutableStateOf<TodoRecord?>(null) }
 
-    val now = System.currentTimeMillis()
-    val todayEnd = remember(now) {
-        LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    }
-    val filtered = remember(items, filter) {
-        when (filter) {
-            TodoFilter.ALL -> items
-            TodoFilter.DONE -> items.filter { it.done }
-            TodoFilter.TODAY -> items.filter {
-                !it.done && it.deadline != null && it.deadline < todayEnd
-            }
-            TodoFilter.THREE_DAYS -> items.filter {
-                !it.done && it.deadline != null && it.deadline < todayEnd + 2 * 86_400_000L
-            }
-            TodoFilter.SEVEN_DAYS -> items.filter {
-                !it.done && it.deadline != null && it.deadline < todayEnd + 6 * 86_400_000L
-            }
-            TodoFilter.THIRTY_DAYS -> items.filter {
-                !it.done && it.deadline != null && it.deadline < todayEnd + 29 * 86_400_000L
+    val selectedList = selectedListId?.let { id -> lists.firstOrNull { it.id == id } }
+
+    // Opening from a reminder's "From To-do list" link goes straight to that task's list.
+    LaunchedEffect(openTodoId, lists, allTodos) {
+        if (selectedListId == null && !openTodoId.isNullOrBlank()) {
+            val listId = allTodos.firstOrNull { it.id == openTodoId }?.listId
+            if (listId != null && lists.any { it.id == listId }) {
+                selectedListId = listId
             }
         }
     }
-    val openCount = items.count { !it.done }
-    val doneCount = items.count { it.done }
+
+    BackHandler(enabled = selectedListId != null) {
+        selectedListId = null
+    }
+
+    if (selectedList != null) {
+        TodoListDetail(
+            list = selectedList,
+            allTodos = allTodos,
+            viewModel = viewModel,
+            onBack = { selectedListId = null },
+            onHomeClick = onHomeClick,
+            onRenameList = {
+                editingList = selectedList
+                showNameDialog = true
+            },
+            onArchiveList = { archiveTarget = selectedList },
+            onUnarchiveList = { viewModel.setListArchived(selectedList, false) },
+            onAddTask = {
+                editingTodo = null
+                showTaskEditor = true
+            },
+            onEditTask = { todo ->
+                editingTodo = todo
+                showTaskEditor = true
+            }
+        )
+    } else {
+        TodoListsOverview(
+            lists = lists,
+            allTodos = allTodos,
+            showArchived = showArchived,
+            onShowArchivedChange = { showArchived = it },
+            onOpenList = { selectedListId = it.id },
+            onNewList = {
+                editingList = null
+                showNameDialog = true
+            },
+            onRenameList = {
+                editingList = it
+                showNameDialog = true
+            },
+            onArchiveList = { archiveTarget = it },
+            onUnarchiveList = { viewModel.setListArchived(it, false) },
+            onBack = onBack,
+            onHomeClick = onHomeClick
+        )
+    }
+
+    if (showNameDialog) {
+        TodoListNameDialog(
+            list = editingList,
+            onDismiss = { showNameDialog = false },
+            onSave = { title ->
+                val current = editingList
+                if (current != null) {
+                    viewModel.renameList(current, title)
+                } else {
+                    val newId = viewModel.createList(title)
+                    showArchived = false
+                    selectedListId = newId
+                }
+                showNameDialog = false
+            }
+        )
+    }
+
+    archiveTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { archiveTarget = null },
+            title = { Text("Archive list?") },
+            text = {
+                Text(
+                    "\"${target.title}\" will move to Archived. Its tasks and linked reminders stay as they are; you can restore it any time."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.setListArchived(target, true)
+                    archiveTarget = null
+                    if (selectedListId == target.id) selectedListId = null
+                }) { Text("Archive") }
+            },
+            dismissButton = {
+                TextButton(onClick = { archiveTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showTaskEditor && selectedList != null) {
+        TodoEditDialog(
+            todo = editingTodo,
+            listTitle = selectedList.title,
+            onDismiss = { showTaskEditor = false },
+            onDelete = { todo ->
+                viewModel.deleteTodo(todo)
+                showTaskEditor = false
+            },
+            onSave = { textLines, deadline ->
+                val current = editingTodo
+                if (current != null) {
+                    val text = textLines.firstOrNull()?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        viewModel.updateTodo(current.copy(text = text, deadline = deadline))
+                    }
+                } else {
+                    viewModel.addTodos(selectedList.id, textLines, deadline)
+                }
+                showTaskEditor = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun TodoListsOverview(
+    lists: List<TodoListRecord>,
+    allTodos: List<TodoRecord>,
+    showArchived: Boolean,
+    onShowArchivedChange: (Boolean) -> Unit,
+    onOpenList: (TodoListRecord) -> Unit,
+    onNewList: () -> Unit,
+    onRenameList: (TodoListRecord) -> Unit,
+    onArchiveList: (TodoListRecord) -> Unit,
+    onUnarchiveList: (TodoListRecord) -> Unit,
+    onBack: () -> Unit,
+    onHomeClick: () -> Unit
+) {
+    val activeLists = lists.filter { !it.isArchived }
+    val archivedLists = lists.filter { it.isArchived }
+    val shown = if (showArchived) archivedLists else activeLists
+    val activeIds = remember(activeLists) { activeLists.map { it.id }.toSet() }
+    val openActive = allTodos.count { !it.done && it.listId in activeIds }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("To-do list", fontWeight = FontWeight.Bold)
+                        Text("To-do lists", fontWeight = FontWeight.Bold)
                         Text(
-                            "$openCount open · $doneCount done",
+                            "$openActive open · ${activeLists.size} active · ${archivedLists.size} archived",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -132,25 +274,292 @@ fun TodoListScreen(
                             Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                         }
                     }
+                }
+            )
+        },
+        floatingActionButton = {
+            if (!showArchived) {
+                FloatingActionButton(
+                    onClick = onNewList,
+                    containerColor = MaterialTheme.colorScheme.primary
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = "New to-do list",
+                        tint = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = !showArchived,
+                    onClick = { onShowArchivedChange(false) },
+                    label = { Text("Active (${activeLists.size})") }
+                )
+                FilterChip(
+                    selected = showArchived,
+                    onClick = { onShowArchivedChange(true) },
+                    label = { Text("Archived (${archivedLists.size})") }
+                )
+            }
+            Text(
+                text = "Create a list like Shopping, Tell wife or Call Lauren. Open a list to add, edit or delete its tasks.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+
+            if (shown.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (showArchived) {
+                            "No archived lists yet."
+                        } else {
+                            "No to-do lists yet.\nTap + to create one, e.g. Shopping."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(24.dp)
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 96.dp)
+                ) {
+                    items(shown, key = { it.id }) { list ->
+                        TodoListCard(
+                            list = list,
+                            todos = allTodos.filter { it.listId == list.id },
+                            onOpen = { onOpenList(list) },
+                            onRename = { onRenameList(list) },
+                            onArchive = { onArchiveList(list) },
+                            onUnarchive = { onUnarchiveList(list) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodoListCard(
+    list: TodoListRecord,
+    todos: List<TodoRecord>,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onArchive: () -> Unit,
+    onUnarchive: () -> Unit
+) {
+    val open = todos.count { !it.done }
+    val done = todos.count { it.done }
+    val nextDeadline = todos.filter { !it.done && it.deadline != null }.minOfOrNull { it.deadline!! }
+    val overdue = nextDeadline != null && nextDeadline < System.currentTimeMillis()
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .clickable(onClick = onOpen)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = list.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (list.isArchived) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "ARCHIVED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "$open open · $done done",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (nextDeadline != null) {
+                    Text(
+                        text = "⏰ next: ${formatTodoDeadline(nextDeadline)}" +
+                                if (overdue) " · overdue" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (overdue) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.primary
+                    )
+                } else if (todos.isEmpty()) {
+                    Text(
+                        text = "No tasks yet",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (list.isArchived) {
+                TextButton(onClick = onUnarchive) {
+                    Text("Unarchive", fontSize = 12.sp)
+                }
+            } else {
+                IconButton(
+                    onClick = onRename,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Rename list",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onArchive,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Archive,
+                        contentDescription = "Archive list",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodoListDetail(
+    list: TodoListRecord,
+    allTodos: List<TodoRecord>,
+    viewModel: TodoViewModel,
+    onBack: () -> Unit,
+    onHomeClick: () -> Unit,
+    onRenameList: () -> Unit,
+    onArchiveList: () -> Unit,
+    onUnarchiveList: () -> Unit,
+    onAddTask: () -> Unit,
+    onEditTask: (TodoRecord) -> Unit
+) {
+    val readOnly = list.isArchived
+    val listTodos = allTodos.filter { it.listId == list.id }
+    var filter by remember(list.id) { mutableStateOf(TodoFilter.ALL) }
+    val now = System.currentTimeMillis()
+    val todayEnd = remember(now) {
+        LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
+    val filtered = remember(listTodos, filter, todayEnd) {
+        filterTodos(listTodos, filter, todayEnd)
+    }
+    val openCount = listTodos.count { !it.done }
+    val doneCount = listTodos.count { it.done }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = list.title,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "$openCount open · $doneCount done" + if (readOnly) " · archived" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                navigationIcon = {
+                    Row {
+                        IconButton(onClick = onHomeClick) {
+                            Icon(
+                                Icons.Default.Home,
+                                contentDescription = "Home",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back to lists")
+                        }
+                    }
                 },
                 actions = {
-                    if (doneCount > 0) {
-                        TextButton(onClick = { viewModel.clearCompleted() }) {
-                            Text("Clear done", fontSize = 12.sp)
+                    if (readOnly) {
+                        TextButton(onClick = onUnarchiveList) {
+                            Text("Unarchive", fontSize = 12.sp)
+                        }
+                    } else {
+                        IconButton(onClick = onRenameList) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "Rename list",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = onArchiveList) {
+                            Icon(
+                                Icons.Default.Archive,
+                                contentDescription = "Archive list",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editingTodo = null
-                    showEditor = true
-                },
-                containerColor = MaterialTheme.colorScheme.primary
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add to-do", tint = MaterialTheme.colorScheme.onPrimary)
+            if (!readOnly) {
+                FloatingActionButton(
+                    onClick = onAddTask,
+                    containerColor = MaterialTheme.colorScheme.primary
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = "Add task to ${list.title}",
+                        tint = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
             }
         }
     ) { padding ->
@@ -175,12 +584,31 @@ fun TodoListScreen(
                 }
             }
 
-            Text(
-                text = "A deadline automatically creates a linked reminder. No alert setup is needed here.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (readOnly) {
+                        "Archived list — unarchive to edit tasks."
+                    } else {
+                        "Set a deadline on any task to auto-create a linked reminder. No alert setup here."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!readOnly && doneCount > 0) {
+                    TextButton(
+                        onClick = { viewModel.clearCompleted(list.id) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    ) {
+                        Text("Clear done", fontSize = 11.sp)
+                    }
+                }
+            }
 
             if (filtered.isEmpty()) {
                 Box(
@@ -188,8 +616,8 @@ fun TodoListScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (items.isEmpty()) {
-                            "No tasks yet.\nTap + to add tasks; set a deadline to create a reminder automatically."
+                        text = if (listTodos.isEmpty()) {
+                            if (readOnly) "This list has no tasks." else "No tasks yet.\nTap + to add tasks; set a deadline to create a reminder automatically."
                         } else {
                             "No tasks in this view."
                         },
@@ -207,11 +635,9 @@ fun TodoListScreen(
                     items(filtered, key = { it.id }) { todo ->
                         TodoRow(
                             todo = todo,
+                            readOnly = readOnly,
                             onCheckedChange = { viewModel.setDone(todo.id, it) },
-                            onEdit = {
-                                editingTodo = todo
-                                showEditor = true
-                            },
+                            onEdit = { onEditTask(todo) },
                             onDelete = { viewModel.deleteTodo(todo) }
                         )
                     }
@@ -219,34 +645,12 @@ fun TodoListScreen(
             }
         }
     }
-
-    if (showEditor) {
-        TodoEditDialog(
-            todo = editingTodo,
-            onDismiss = { showEditor = false },
-            onDelete = { todo ->
-                viewModel.deleteTodo(todo)
-                showEditor = false
-            },
-            onSave = { textLines, deadline ->
-                val current = editingTodo
-                if (current != null) {
-                    val text = textLines.firstOrNull()?.trim().orEmpty()
-                    if (text.isNotEmpty()) {
-                        viewModel.updateTodo(current.copy(text = text, deadline = deadline))
-                    }
-                } else {
-                    viewModel.addTodos(textLines, deadline)
-                }
-                showEditor = false
-            }
-        )
-    }
 }
 
 @Composable
 private fun TodoRow(
     todo: TodoRecord,
+    readOnly: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -265,12 +669,12 @@ private fun TodoRow(
         ) {
             Checkbox(
                 checked = todo.done,
-                onCheckedChange = onCheckedChange
+                onCheckedChange = if (readOnly) null else onCheckedChange
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClick = onEdit)
+                    .then(if (readOnly) Modifier else Modifier.clickable(onClick = onEdit))
                     .padding(vertical = 6.dp)
             ) {
                 Text(
@@ -318,27 +722,88 @@ private fun TodoRow(
                     }
                 }
             }
-            IconButton(
-                onClick = onEdit,
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(
-                    Icons.Default.Edit,
-                    contentDescription = "Edit to-do",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
+            if (!readOnly) {
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Edit to-do",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Delete to-do",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(38.dp)
+        }
+    }
+}
+
+@Composable
+private fun TodoListNameDialog(
+    list: TodoListRecord?,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var title by remember(list?.id) { mutableStateOf(list?.title ?: "") }
+    val isEdit = list != null
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+                .imePadding(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "Delete to-do",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp)
+                Text(
+                    text = if (isEdit) "Rename list" else "New to-do list",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("List title") },
+                    placeholder = { Text("e.g., Shopping, Tell wife, Call Lauren", fontSize = 14.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Button(
+                        onClick = { onSave(title) },
+                        enabled = title.isNotBlank()
+                    ) {
+                        Text(if (isEdit) "Save" else "Create")
+                    }
+                }
             }
         }
     }
@@ -347,6 +812,7 @@ private fun TodoRow(
 @Composable
 private fun TodoEditDialog(
     todo: TodoRecord?,
+    listTitle: String,
     onDismiss: () -> Unit,
     onDelete: (TodoRecord) -> Unit,
     onSave: (List<String>, Long?) -> Unit
@@ -377,10 +843,13 @@ private fun TodoEditDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isEdit) "Edit to-do" else "Add to-do",
+                        text = if (isEdit) "Edit to-do" else "Add to $listTitle",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     if (isEdit) {
                         TextButton(onClick = { todo?.let { onDelete(it) } }) {

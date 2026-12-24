@@ -317,6 +317,11 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNewsClick = { navController.navigate("news") },
                                 onTodoListClick = { navController.navigate("todo_list") },
+                                onLinkedTodoClick = { reminder ->
+                                    reminder.linkedTodoId?.let { todoId ->
+                                        navController.navigate("todo_list/open/$todoId")
+                                    } ?: navController.navigate("todo_list")
+                                },
                                 newsUnread = newsItems.count { !it.read }
                             )
                         }
@@ -326,6 +331,16 @@ class MainActivity : ComponentActivity() {
                                 viewModel = todoViewModel,
                                 onBack = { navController.popBackStack() },
                                 onHomeClick = { navController.popBackStack("reminder_list", false) }
+                            )
+                        }
+
+                        composable("todo_list/open/{todoId}") { backStackEntry ->
+                            val todoId = backStackEntry.arguments?.getString("todoId")
+                            TodoListScreen(
+                                viewModel = todoViewModel,
+                                onBack = { navController.popBackStack() },
+                                onHomeClick = { navController.popBackStack("reminder_list", false) },
+                                openTodoId = todoId
                             )
                         }
 

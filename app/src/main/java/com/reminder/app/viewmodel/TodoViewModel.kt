@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.reminder.app.data.Reminder
 import com.reminder.app.data.ReminderDao
 import com.reminder.app.data.TodoDao
+import com.reminder.app.data.TodoListRecord
 import com.reminder.app.data.TodoRecord
 import com.reminder.app.utils.NotificationScheduler
 import com.reminder.app.utils.ReminderDateUtils
@@ -30,6 +31,9 @@ class TodoViewModel(
     private val application: Application
 ) : AndroidViewModel(application) {
 
+    val lists: StateFlow<List<TodoListRecord>> = todoDao.lists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val items: StateFlow<List<TodoRecord>> = todoDao.getAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -43,7 +47,49 @@ class TodoViewModel(
         }
     }
 
-    fun addTodos(lines: List<String>, deadline: Long?) {
+    /** Creates a named list and returns its id so the screen can open it. */
+    fun createList(title: String): String {
+        val clean = title.trim()
+        val id = UUID.randomUUID().toString()
+        viewModelScope.launch {
+            todoDao.insertList(
+                TodoListRecord(
+                    id = id,
+                    title = clean,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+        return id
+    }
+
+    fun renameList(list: TodoListRecord, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val updated = list.copy(title = clean)
+            todoDao.updateList(updated)
+            // Keep the origin label on linked reminder cards in step
+            val category = "To-do · $clean"
+            todoDao.itemsOnceForList(list.id).forEach { item ->
+                val reminderId = item.reminderId ?: return@forEach
+                val reminder = reminderDao.getReminderById(reminderId) ?: return@forEach
+                reminderDao.updateReminder(reminder.copy(category = category))
+            }
+        }
+    }
+
+    fun setListArchived(list: TodoListRecord, archived: Boolean) {
+        viewModelScope.launch {
+            todoDao.setListArchived(
+                list.id,
+                archived,
+                if (archived) System.currentTimeMillis() else null
+            )
+        }
+    }
+
+    fun addTodos(listId: String, lines: List<String>, deadline: Long?) {
         if (lines.isEmpty()) return
         viewModelScope.launch {
             lines.forEach { line ->
@@ -53,7 +99,8 @@ class TodoViewModel(
                     id = UUID.randomUUID().toString(),
                     text = text,
                     deadline = deadline,
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    listId = listId
                 )
                 todoDao.insert(todo)
                 if (deadline != null) syncReminder(todo)
@@ -84,9 +131,9 @@ class TodoViewModel(
         }
     }
 
-    fun clearCompleted() {
+    fun clearCompleted(listId: String) {
         viewModelScope.launch {
-            items.value.filter { it.done }.forEach { todo ->
+            items.value.filter { it.listId == listId && it.done }.forEach { todo ->
                 deleteLinkedReminder(todo.reminderId)
                 todoDao.delete(todo)
             }
@@ -124,9 +171,11 @@ class TodoViewModel(
         val dateTime = Instant.ofEpochMilli(deadline)
             .atZone(ZoneId.systemDefault())
             .toLocalDateTime()
+        val listTitle = todo.listId?.let { todoDao.listById(it)?.title } ?: "General"
+        val category = "To-do · $listTitle"
         val base = existing ?: Reminder(
             content = todo.text,
-            category = "To-do",
+            category = category,
             importance = 5,
             reminderTime = deadline,
             whenDay = ReminderDateUtils.dayLabel(dateTime.toLocalDate()),
@@ -138,7 +187,7 @@ class TodoViewModel(
         )
         val linkedReminder = base.copy(
             content = todo.text,
-            category = "To-do",
+            category = category,
             reminderTime = deadline,
             whenDay = ReminderDateUtils.dayLabel(dateTime.toLocalDate()),
             whenTime = ReminderDateUtils.time(dateTime.toLocalTime()),

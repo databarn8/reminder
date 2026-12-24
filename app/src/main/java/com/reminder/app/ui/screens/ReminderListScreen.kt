@@ -98,6 +98,7 @@ fun ReminderListScreen(
     onGpsTownClick: () -> Unit = {},
     onNewsClick: () -> Unit = {},
     onTodoListClick: () -> Unit = {},
+    onLinkedTodoClick: (Reminder) -> Unit = { onTodoListClick() },
     newsUnread: Int = 0
 ) {
     val context = LocalContext.current
@@ -383,7 +384,7 @@ fun ReminderListScreen(
                                 viewModel.updateReminder(updatedReminder)
                                 showGlobalSaveConfirmation = true
                             },
-                            onTodoListClick = onTodoListClick
+                            onTodoListClick = { onLinkedTodoClick(reminder) }
                         )
                     }
                 }
