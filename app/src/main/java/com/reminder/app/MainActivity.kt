@@ -44,9 +44,11 @@ import com.reminder.app.ui.screens.TaskCompletionScreen
 import com.reminder.app.ui.theme.ReminderAppTheme
 import com.reminder.app.utils.EnhancedEmailService
 import com.reminder.app.utils.GoogleSignInHelper
+import com.reminder.app.utils.ImageReminderImporter
 import com.reminder.app.utils.NotificationScheduler
 import com.reminder.app.utils.ReminderDateUtils
 import com.reminder.app.utils.VoiceDateTimeParser
+import java.io.File
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.ActivityResultLauncher
 import com.reminder.app.utils.ScreenFlashManager
@@ -68,6 +70,36 @@ class MainActivity : ComponentActivity() {
     
     // File picker launcher for file attachments
     var filePickerLauncher: ActivityResultLauncher<Intent>? = null
+
+    private var pendingCameraFile: File? = null
+
+    private val pickImageForReminderLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            ImageReminderImporter.importFromUri(
+                this,
+                uri,
+                ImageReminderImporter.Source.GALLERY
+            )
+        }
+    }
+
+    private val takePhotoForReminderLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (success && file != null && file.length() > 0L) {
+            ImageReminderImporter.importFromFile(
+                this,
+                file,
+                ImageReminderImporter.Source.CAMERA
+            )
+        } else {
+            file?.delete()
+        }
+    }
     
     companion object {
         // Static properties to hold file picker results
@@ -215,8 +247,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         
-        // Handle voice actions from Google Assistant and keyboard input
-        handleIntent(intent)
+        // Handle voice actions from Google Assistant and keyboard input, plus image shares
+        if (savedInstanceState == null) handleIntent(intent)
         
         setContent {
             ReminderAppTheme {
@@ -318,6 +350,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNewsClick = { navController.navigate("news") },
                                 onTodoListClick = { navController.navigate("todo_list") },
+                                onTakePhotoForReminder = { launchCameraForReminder() },
+                                onPickImageForReminder = { launchGalleryForReminder() },
                                 onLinkedTodoClick = { reminder ->
                                     reminder.linkedTodoId?.let { todoId ->
                                         navController.navigate("todo_list/open/$todoId")
@@ -553,11 +587,59 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
     }
-    
+
+    private fun launchCameraForReminder() {
+        try {
+            pendingCameraFile?.delete()
+            val file = ImageReminderImporter.createCameraOutputFile(this)
+            pendingCameraFile = file
+            takePhotoForReminderLauncher.launch(ImageReminderImporter.fileUri(this, file))
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Camera unavailable for photo reminder: ${e.message}")
+            android.widget.Toast.makeText(this, "Camera unavailable", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun launchGalleryForReminder() {
+        try {
+            pickImageForReminderLauncher.launch("image/*")
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "Gallery unavailable for photo reminder: ${e.message}")
+            android.widget.Toast.makeText(this, "Could not open pictures", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun sharedImageUri(intent: Intent): Uri? {
+        val extra = intent.extras?.get(Intent.EXTRA_STREAM)
+        if (extra is Uri) return extra
+        if (extra is String) return Uri.parse(extra)
+        val clip = intent.clipData
+        if (clip != null && clip.itemCount > 0) return clip.getItemAt(0).uri
+        return null
+    }
+
     private fun handleIntent(intent: Intent?) {
-        intent?.let { 
+        intent?.let {
+            if (it.action == Intent.ACTION_SEND) {
+                val imageUri = sharedImageUri(it)
+                if (imageUri != null) {
+                    val mime = it.type ?: contentResolver.getType(imageUri)
+                    if (mime == null || mime.startsWith("image/")) {
+                        val sharedText = it.getStringExtra(Intent.EXTRA_TEXT)
+                            ?: it.getStringExtra("android.intent.extra.TEXT")
+                        ImageReminderImporter.importFromUri(
+                            applicationContext,
+                            imageUri,
+                            ImageReminderImporter.Source.SHARED_IMAGE,
+                            sharedText
+                        )
+                        return
+                    }
+                }
+            }
             when (it.action) {
                 "android.intent.action.CREATE_NOTE",
                 "com.google.android.gms.actions.CREATE_NOTE",

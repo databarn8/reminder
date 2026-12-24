@@ -112,9 +112,9 @@ class ArchiveRestoreViewModel(
         _selectedReminders.value = currentSelection
     }
     
-    fun selectAll() {
-        val allIds = (_archivedReminders.value + _deletedReminders.value).map { it.id }
-        _selectedReminders.value = allIds.toSet()
+    fun selectAll(ids: List<Int>? = null) {
+        val targetIds = ids ?: (_archivedReminders.value + _deletedReminders.value).map { it.id }
+        _selectedReminders.value = targetIds.toSet()
     }
     
     fun clearSelection() {

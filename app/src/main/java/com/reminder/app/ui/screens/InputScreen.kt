@@ -1722,7 +1722,8 @@ fun InputScreen(
                                 
                                 val reminder = Reminder(
                                     content = content,
-                                    category = extractCategory(content),
+                                    category = loadedReminder?.category?.takeIf { it.isNotBlank() }
+                                        ?: extractCategory(content),
                                     importance = selectedPriority,
                                     reminderTime = reminderTimeMillis,
                                     whenDay = whenDay.ifBlank { null },

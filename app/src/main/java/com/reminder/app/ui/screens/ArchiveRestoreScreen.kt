@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.reminder.app.data.Reminder
 import com.reminder.app.ui.theme.ReminderAppTheme
+import com.reminder.app.utils.ScreenshotReminderParser
 import com.reminder.app.viewmodel.ArchiveRestoreViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -41,7 +42,10 @@ fun ArchiveRestoreScreen(
     val backupStatus by viewModel.backupStatus.collectAsState()
     
     var selectedTab by remember { mutableStateOf(0) }
-    val tabs = listOf("Archived", "Deleted")
+    val tabs = listOf("Archived", "Deleted", "Returns")
+    val amazonReturns = remember(archivedReminders) {
+        archivedReminders.filter { it.category == ScreenshotReminderParser.CATEGORY_AMAZON_RETURNS }
+    }
     
     var showPurgeDialog by remember { mutableStateOf(false) }
     var purgeOption by remember { mutableStateOf("") }
@@ -115,7 +119,7 @@ fun ArchiveRestoreScreen(
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (selectedTab == 0) { // Archived tab
+                if (selectedTab == 0 || selectedTab == 2) { // Archived or Returns tab
                     Button(
                         onClick = { viewModel.unarchiveSelected() },
                         modifier = Modifier.weight(1f)
@@ -224,7 +228,7 @@ fun ArchiveRestoreScreen(
                     selectedReminders = selectedReminders,
                     backupStatus = backupStatus,
                     onReminderClick = { id -> viewModel.toggleSelection(id) },
-                    onSelectAll = { viewModel.selectAll() },
+                    onSelectAll = { viewModel.selectAll(archivedReminders.map { it.id }) },
                     onUnarchive = { id -> viewModel.unarchiveSingle(id) }
                 )
                 1 -> DeletedRemindersList(
@@ -232,7 +236,17 @@ fun ArchiveRestoreScreen(
                     selectedReminders = selectedReminders,
                     backupStatus = backupStatus,
                     onReminderClick = { id -> viewModel.toggleSelection(id) },
-                    onSelectAll = { viewModel.selectAll() }
+                    onSelectAll = { viewModel.selectAll(deletedReminders.map { it.id }) }
+                )
+                else -> ArchivedRemindersList(
+                    archivedReminders = amazonReturns,
+                    selectedReminders = selectedReminders,
+                    backupStatus = backupStatus,
+                    onReminderClick = { id -> viewModel.toggleSelection(id) },
+                    onSelectAll = { viewModel.selectAll(amazonReturns.map { it.id }) },
+                    onUnarchive = { id -> viewModel.unarchiveSingle(id) },
+                    countLabel = "Amazon Returns",
+                    emptyText = "No archived Amazon Returns yet"
                 )
             }
         }
@@ -284,7 +298,9 @@ fun ArchivedRemindersList(
     backupStatus: Map<Int, Boolean>,
     onReminderClick: (Int) -> Unit,
     onSelectAll: () -> Unit,
-    onUnarchive: (Int) -> Unit = {}
+    onUnarchive: (Int) -> Unit = {},
+    countLabel: String = "Archived Items",
+    emptyText: String = "No archived reminders"
 ) {
     Column {
         if (archivedReminders.isNotEmpty()) {
@@ -296,7 +312,7 @@ fun ArchivedRemindersList(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${archivedReminders.size} Archived Items",
+                    text = "${archivedReminders.size} $countLabel",
                     fontWeight = FontWeight.Bold
                 )
                 TextButton(onClick = onSelectAll) {
@@ -385,7 +401,7 @@ fun ArchivedRemindersList(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Text("No archived reminders")
+                Text(emptyText)
             }
         }
     }
@@ -489,7 +505,13 @@ fun ArchivedReminderItem(
                     fontSize = 11.sp,
                     color = Color.Gray
                 )
-                
+
+                Text(
+                    text = "Category: ${reminder.category}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
                 Text(
                     text = "Created: ${dateFormat.format(Date(reminder.createdAt))}",
                     fontSize = 11.sp,
