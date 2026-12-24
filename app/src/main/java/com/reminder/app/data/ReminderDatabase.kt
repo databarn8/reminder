@@ -7,7 +7,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 
-@Database(entities = [Reminder::class, TodoRecord::class, TodoListRecord::class], version = 22, exportSchema = false)
+@Database(entities = [Reminder::class, TodoRecord::class, TodoListRecord::class], version = 23, exportSchema = false)
 abstract class ReminderDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun todoDao(): TodoDao
@@ -125,6 +125,104 @@ abstract class ReminderDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Flattens the generic "Work" master list into its real task-list titles.
+         * Each parent task with detailed items becomes its own Work list and the
+         * detailed items become that list's tasks. Reminders and all other lists
+         * are untouched; the Work list is removed only when it would be empty.
+         */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                val workLists = mutableListOf<TodoListRecord>()
+                database.query(
+                    "SELECT id, title, createdAt, isArchived, archivedAt, isWork FROM todo_lists " +
+                        "WHERE isWork = 1 AND LOWER(TRIM(title)) = 'work'"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        workLists += TodoListRecord(
+                            id = cursor.getString(0),
+                            title = cursor.getString(1),
+                            createdAt = cursor.getLong(2),
+                            isArchived = cursor.getInt(3) != 0,
+                            archivedAt = if (cursor.isNull(4)) null else cursor.getLong(4),
+                            isWork = cursor.getInt(5) != 0
+                        )
+                    }
+                }
+                if (workLists.isEmpty()) return
+
+                val items = mutableListOf<TodoRecord>()
+                for (list in workLists) {
+                    database.query(
+                        "SELECT id, text, done, deadline, createdAt, reminderId, listId, note, updatedAt, checkedAt, originalDeadline, subtasks, isWork " +
+                            "FROM todo_items WHERE listId = ?",
+                        arrayOf(list.id)
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            items += TodoRecord(
+                                id = cursor.getString(0),
+                                text = cursor.getString(1),
+                                done = cursor.getInt(2) != 0,
+                                deadline = if (cursor.isNull(3)) null else cursor.getLong(3),
+                                createdAt = cursor.getLong(4),
+                                reminderId = if (cursor.isNull(5)) null else cursor.getInt(5),
+                                listId = if (cursor.isNull(6)) null else cursor.getString(6),
+                                note = if (cursor.isNull(7)) null else cursor.getString(7),
+                                updatedAt = if (cursor.isNull(8)) null else cursor.getLong(8),
+                                checkedAt = if (cursor.isNull(9)) null else cursor.getLong(9),
+                                originalDeadline = if (cursor.isNull(10)) null else cursor.getLong(10),
+                                subtasks = if (cursor.isNull(11)) null else cursor.getString(11),
+                                isWork = cursor.getInt(12) != 0
+                            )
+                        }
+                    }
+                }
+
+                val plan = planLegacyWorkFlattening(workLists, items)
+                for (flattened in plan.lists) {
+                    val list = flattened.list
+                    database.execSQL(
+                        "INSERT INTO todo_lists (id, title, createdAt, isArchived, archivedAt, isWork) VALUES (?, ?, ?, ?, ?, ?)",
+                        arrayOf(
+                            list.id,
+                            list.title,
+                            list.createdAt,
+                            if (list.isArchived) 1 else 0,
+                            list.archivedAt,
+                            if (list.isWork) 1 else 0
+                        )
+                    )
+                    for (task in flattened.tasks) {
+                        database.execSQL(
+                            "INSERT INTO todo_items (id, text, done, deadline, createdAt, reminderId, listId, note, updatedAt, checkedAt, originalDeadline, subtasks, isWork) " +
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            arrayOf(
+                                task.id,
+                                task.text,
+                                if (task.done) 1 else 0,
+                                task.deadline,
+                                task.createdAt,
+                                task.reminderId,
+                                task.listId,
+                                task.note,
+                                task.updatedAt,
+                                task.checkedAt,
+                                task.originalDeadline,
+                                task.subtasks,
+                                if (task.isWork) 1 else 0
+                            )
+                        )
+                    }
+                }
+                for (itemId in plan.promotedItemIds) {
+                    database.execSQL("DELETE FROM todo_items WHERE id = ?", arrayOf(itemId))
+                }
+                for (listId in plan.deleteListIds) {
+                    database.execSQL("DELETE FROM todo_lists WHERE id = ?", arrayOf(listId))
+                }
+            }
+        }
+
         fun getDatabase(context: Context): ReminderDatabase {
             return INSTANCE ?: synchronized(this) {
                 // Check if we need to clear database due to schema issues
@@ -133,7 +231,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                         context.applicationContext,
                         ReminderDatabase::class.java,
                         "reminder_database"
-                    ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+                    ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
                     .fallbackToDestructiveMigration() // This will recreate DB on other schema changes
                     .build()
                     INSTANCE = instance
@@ -147,7 +245,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                             context.applicationContext,
                             ReminderDatabase::class.java,
                             "reminder_database"
-                        ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+                        ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
                         .fallbackToDestructiveMigration()
                         .build()
                         INSTANCE = instance
