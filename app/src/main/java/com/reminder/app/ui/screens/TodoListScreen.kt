@@ -45,15 +45,13 @@ import java.util.Calendar
 
 private enum class TodoFilter(val label: String) {
     ALL("All"),
-    CHECKED("Checked"),
-    UNCHECKED("Unchecked")
+    DEADLINE("Deadline")
 }
 
 private fun filterTodos(all: List<TodoRecord>, filter: TodoFilter): List<TodoRecord> =
     when (filter) {
         TodoFilter.ALL -> all
-        TodoFilter.CHECKED -> all.filter { it.done }
-        TodoFilter.UNCHECKED -> all.filter { !it.done }
+        TodoFilter.DEADLINE -> all.filter { it.deadline != null }
     }
 
 private fun addDays(timestamp: Long, days: Int): Long =
@@ -596,7 +594,7 @@ private fun TodoListDetail(
                     text = if (list.isArchived) {
                         "Archived list — still editable. Tap Unarchive to move it back to Active."
                     } else {
-                        "Set a deadline to make a task an alarm item for that day. Tasks without a deadline stay here in the To-do list."
+                        "Plan your tasks here. Use the Deadline filter to see only tasks with a deadline."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -709,23 +707,6 @@ private fun TodoRow(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    if (todo.reminderId != null) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "⏰ alarm item created",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
                     }
                     if (!todo.note.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(3.dp))
@@ -998,9 +979,9 @@ private fun TodoEditDialog(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (deadline == null) {
-                        "No alarm until a deadline is set. Tasks without a deadline stay only in the To-do list."
+                        "No deadline set."
                     } else {
-                        "Saving with this deadline makes it an alarm item for that day (linked reminder created)."
+                        "Deadline is optional — use the Deadline filter to see dated tasks."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

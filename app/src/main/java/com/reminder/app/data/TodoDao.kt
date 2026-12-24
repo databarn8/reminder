@@ -29,8 +29,8 @@ interface TodoDao {
     @Query("SELECT * FROM todo_items WHERE listId = :listId")
     suspend fun itemsOnceForList(listId: String): List<TodoRecord>
 
-    @Query("SELECT * FROM todo_items WHERE done = 0 AND deadline IS NOT NULL AND reminderId IS NULL")
-    suspend fun needingReminder(): List<TodoRecord>
+    @Query("UPDATE todo_items SET reminderId = NULL WHERE reminderId IS NOT NULL")
+    suspend fun clearReminderLinks()
 
     @Insert
     suspend fun insert(todo: TodoRecord)
