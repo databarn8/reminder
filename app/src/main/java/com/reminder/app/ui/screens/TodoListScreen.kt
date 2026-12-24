@@ -726,17 +726,22 @@ private fun TodoRow(
                 .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = { onCheckedChange(!todo.done) },
-                modifier = Modifier.size(44.dp)
-            ) {
-                Icon(
-                    imageVector = if (todo.done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-                    contentDescription = if (todo.done) "Mark as not done" else "Mark as done",
-                    tint = if (todo.done) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(26.dp)
-                )
+            // A task that has detailed items is a heading for those items:
+            // the detailed items carry the circular checks, so the parent
+            // circle is removed. Ordinary tasks keep their own circle.
+            if (subtasks.isEmpty()) {
+                IconButton(
+                    onClick = { onCheckedChange(!todo.done) },
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = if (todo.done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                        contentDescription = if (todo.done) "Mark as not done" else "Mark as done",
+                        tint = if (todo.done) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
             Column(
                 modifier = Modifier
