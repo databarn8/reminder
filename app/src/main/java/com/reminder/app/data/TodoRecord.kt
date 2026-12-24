@@ -18,5 +18,6 @@ data class TodoRecord(
     val listId: String? = null,
     val note: String? = null,
     val updatedAt: Long? = null,
-    val checkedAt: Long? = null
+    val checkedAt: Long? = null,
+    val originalDeadline: Long? = null
 )

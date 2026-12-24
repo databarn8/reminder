@@ -104,7 +104,8 @@ class TodoViewModel(
                     createdAt = now,
                     listId = listId,
                     note = cleanNote,
-                    updatedAt = now
+                    updatedAt = now,
+                    originalDeadline = deadline
                 )
                 todoDao.insert(todo)
                 if (deadline != null) syncReminder(todo)
@@ -114,9 +115,14 @@ class TodoViewModel(
 
     fun updateTodo(todo: TodoRecord) {
         viewModelScope.launch {
-            val updated = todo.copy(updatedAt = System.currentTimeMillis())
-            todoDao.update(updated)
-            syncReminder(updated)
+            val now = System.currentTimeMillis()
+            val normalized = when {
+                todo.deadline == null -> todo.copy(originalDeadline = null, updatedAt = now)
+                todo.originalDeadline == null -> todo.copy(originalDeadline = todo.deadline, updatedAt = now)
+                else -> todo.copy(updatedAt = now)
+            }
+            todoDao.update(normalized)
+            syncReminder(normalized)
         }
     }
 

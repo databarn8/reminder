@@ -37,6 +37,7 @@ import com.reminder.app.data.TodoListRecord
 import com.reminder.app.data.TodoRecord
 import com.reminder.app.data.todoLinesFromInput
 import com.reminder.app.utils.formatTodoDeadline
+import com.reminder.app.utils.formatTodoDueDay
 import com.reminder.app.utils.formatTodoTimestamp
 import com.reminder.app.utils.isTodoOverdue
 import com.reminder.app.viewmodel.TodoViewModel
@@ -54,6 +55,12 @@ private fun filterTodos(all: List<TodoRecord>, filter: TodoFilter): List<TodoRec
         TodoFilter.CHECKED -> all.filter { it.done }
         TodoFilter.UNCHECKED -> all.filter { !it.done }
     }
+
+private fun addDays(timestamp: Long, days: Int): Long =
+    Calendar.getInstance().apply {
+        timeInMillis = timestamp
+        add(Calendar.DAY_OF_YEAR, days)
+    }.timeInMillis
 
 private fun pickDeadline(context: Context, initial: Long?, onPicked: (Long) -> Unit) {
     val cal = Calendar.getInstance().apply { timeInMillis = initial ?: System.currentTimeMillis() }
@@ -205,13 +212,20 @@ fun TodoListScreen(
                 viewModel.deleteTodo(todo)
                 showTaskEditor = false
             },
-            onSave = { textLines, deadline, note ->
+            onSave = { textLines, deadline, note, originalDeadline ->
                 val current = editingTodo
                 val cleanNote = note?.trim()?.ifBlank { null }
                 if (current != null) {
                     val text = textLines.firstOrNull()?.trim().orEmpty()
                     if (text.isNotEmpty()) {
-                        viewModel.updateTodo(current.copy(text = text, deadline = deadline, note = cleanNote))
+                        viewModel.updateTodo(
+                            current.copy(
+                                text = text,
+                                deadline = deadline,
+                                note = cleanNote,
+                                originalDeadline = originalDeadline
+                            )
+                        )
                     }
                 } else {
                     viewModel.addTodos(selectedList.id, textLines, deadline, cleanNote)
@@ -582,7 +596,7 @@ private fun TodoListDetail(
                     text = if (list.isArchived) {
                         "Archived list — still editable. Tap Unarchive to move it back to Active."
                     } else {
-                        "Set a deadline on any task to auto-create a linked reminder. No alert setup here."
+                        "Set a deadline to make a task an alarm item for that day. Tasks without a deadline stay here in the To-do list."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -682,6 +696,13 @@ private fun TodoRow(
                             color = if (overdue) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.primary
                         )
+                        if (todo.originalDeadline != null && todo.originalDeadline != todo.deadline) {
+                            Text(
+                                text = "↩ Original due: ${formatTodoDueDay(todo.originalDeadline)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     } else {
                         Text(
                             text = "No deadline",
@@ -700,7 +721,7 @@ private fun TodoRow(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "🔗 reminder created",
+                                text = "⏰ alarm item created",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -825,13 +846,29 @@ private fun TodoEditDialog(
     listTitle: String,
     onDismiss: () -> Unit,
     onDelete: (TodoRecord) -> Unit,
-    onSave: (List<String>, Long?, String?) -> Unit
+    onSave: (List<String>, Long?, String?, Long?) -> Unit
 ) {
     val context = LocalContext.current
     var text by remember(todo?.id) { mutableStateOf(todo?.text ?: "") }
     var deadline by remember(todo?.id) { mutableStateOf(todo?.deadline) }
+    var originalDeadline by remember(todo?.id) {
+        mutableStateOf(todo?.originalDeadline ?: todo?.deadline)
+    }
     var note by remember(todo?.id) { mutableStateOf(todo?.note ?: "") }
     val isEdit = todo != null
+
+    fun applyDeadline(newDeadline: Long?) {
+        if (newDeadline == null) {
+            deadline = null
+            originalDeadline = null
+        } else {
+            if (originalDeadline == null) originalDeadline = newDeadline
+            deadline = newDeadline
+        }
+    }
+    fun extendBy(days: Int) {
+        deadline?.let { applyDeadline(addDays(it, days)) }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -909,7 +946,7 @@ private fun TodoEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { pickDeadline(context, deadline) { deadline = it } },
+                        onClick = { pickDeadline(context, deadline) { applyDeadline(it) } },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
@@ -920,17 +957,50 @@ private fun TodoEditDialog(
                         )
                     }
                     if (deadline != null) {
-                        TextButton(onClick = { deadline = null }) {
+                        TextButton(onClick = { applyDeadline(null) }) {
                             Text("Clear", fontSize = 12.sp)
                         }
+                    }
+                }
+                if (deadline != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Extend:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        listOf("+1 day" to 1, "+3 days" to 3, "+1 week" to 7).forEach { (label, days) ->
+                            OutlinedButton(
+                                onClick = { extendBy(days) },
+                                modifier = Modifier.height(32.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(label, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    val orig = originalDeadline
+                    if (orig != null && orig != deadline) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "↩ Original due kept: ${formatTodoDueDay(orig)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (deadline == null) {
-                        "No reminder until a deadline is set. A deadline creates a reminder automatically."
+                        "No alarm until a deadline is set. Tasks without a deadline stay only in the To-do list."
                     } else {
-                        "Saving with this deadline automatically creates a reminder linked to this task."
+                        "Saving with this deadline makes it an alarm item for that day (linked reminder created)."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -965,9 +1035,9 @@ private fun TodoEditDialog(
                     Button(
                         onClick = {
                             if (isEdit) {
-                                onSave(listOf(text), deadline, note)
+                                onSave(listOf(text), deadline, note, originalDeadline)
                             } else {
-                                onSave(todoLinesFromInput(text), deadline, note)
+                                onSave(todoLinesFromInput(text), deadline, note, originalDeadline)
                             }
                         },
                         enabled = text.isNotBlank()

@@ -28,6 +28,15 @@ fun formatTodoDeadline(deadline: Long?): String {
 fun isTodoOverdue(deadline: Long?, done: Boolean): Boolean =
     !done && deadline != null && deadline < System.currentTimeMillis()
 
+/** Stable date-only label for the original due day: Dec 24 / Dec 24, 2025. */
+fun formatTodoDueDay(timestamp: Long?): String {
+    if (timestamp == null) return ""
+    val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
+    val now = Calendar.getInstance()
+    val sameYear = cal.get(Calendar.YEAR) == now.get(Calendar.YEAR)
+    return SimpleDateFormat(if (sameYear) "MMM d" else "MMM d, yyyy", Locale.getDefault()).format(Date(timestamp))
+}
+
 /** Short date/time for recorded timestamps: Dec 24, 12:38 AM (year shown if different). */
 fun formatTodoTimestamp(timestamp: Long): String {
     val cal = Calendar.getInstance().apply { timeInMillis = timestamp }

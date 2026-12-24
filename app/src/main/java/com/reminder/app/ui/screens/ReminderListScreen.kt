@@ -431,7 +431,11 @@ fun ReminderCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = reminder.category,
+                    text = if (reminder.linkedTodoId != null) {
+                        "⏰ Alarm · ${reminder.category}"
+                    } else {
+                        reminder.category
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Medium,
