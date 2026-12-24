@@ -726,10 +726,18 @@ private fun TodoRow(
                 .padding(start = 2.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(
-                checked = todo.done,
-                onCheckedChange = onCheckedChange
-            )
+            IconButton(
+                onClick = { onCheckedChange(!todo.done) },
+                modifier = Modifier.size(44.dp)
+            ) {
+                Icon(
+                    imageVector = if (todo.done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                    contentDescription = if (todo.done) "Mark as not done" else "Mark as done",
+                    tint = if (todo.done) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -1042,14 +1050,22 @@ private fun TodoEditDialog(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Checkbox(
-                                checked = sub.done,
-                                onCheckedChange = { checked ->
+                            IconButton(
+                                onClick = {
                                     subtasks = subtasks.map {
-                                        if (it.id == sub.id) it.copy(done = checked) else it
+                                        if (it.id == sub.id) it.copy(done = !it.done) else it
                                     }
-                                }
-                            )
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (sub.done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                    contentDescription = if (sub.done) "Detailed task done" else "Detailed task not done",
+                                    tint = if (sub.done) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             Text(
                                 text = sub.text,
                                 style = MaterialTheme.typography.bodySmall,
