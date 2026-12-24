@@ -89,8 +89,9 @@ class TodoViewModel(
         }
     }
 
-    fun addTodos(listId: String, lines: List<String>, deadline: Long?) {
+    fun addTodos(listId: String, lines: List<String>, deadline: Long?, note: String? = null) {
         if (lines.isEmpty()) return
+        val cleanNote = note?.trim()?.ifBlank { null }
         viewModelScope.launch {
             lines.forEach { line ->
                 val text = line.trim()
@@ -100,7 +101,8 @@ class TodoViewModel(
                     text = text,
                     deadline = deadline,
                     createdAt = System.currentTimeMillis(),
-                    listId = listId
+                    listId = listId,
+                    note = cleanNote
                 )
                 todoDao.insert(todo)
                 if (deadline != null) syncReminder(todo)

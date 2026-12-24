@@ -212,15 +212,16 @@ fun TodoListScreen(
                 viewModel.deleteTodo(todo)
                 showTaskEditor = false
             },
-            onSave = { textLines, deadline ->
+            onSave = { textLines, deadline, note ->
                 val current = editingTodo
+                val cleanNote = note?.trim()?.ifBlank { null }
                 if (current != null) {
                     val text = textLines.firstOrNull()?.trim().orEmpty()
                     if (text.isNotEmpty()) {
-                        viewModel.updateTodo(current.copy(text = text, deadline = deadline))
+                        viewModel.updateTodo(current.copy(text = text, deadline = deadline, note = cleanNote))
                     }
                 } else {
-                    viewModel.addTodos(selectedList.id, textLines, deadline)
+                    viewModel.addTodos(selectedList.id, textLines, deadline, cleanNote)
                 }
                 showTaskEditor = false
             }
@@ -479,7 +480,6 @@ private fun TodoListDetail(
     onAddTask: () -> Unit,
     onEditTask: (TodoRecord) -> Unit
 ) {
-    val readOnly = list.isArchived
     val listTodos = allTodos.filter { it.listId == list.id }
     var filter by remember(list.id) { mutableStateOf(TodoFilter.ALL) }
     val now = System.currentTimeMillis()
@@ -504,7 +504,7 @@ private fun TodoListDetail(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "$openCount open · $doneCount done" + if (readOnly) " · archived" else "",
+                            "$openCount open · $doneCount done" + if (list.isArchived) " · archived" else "",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -525,18 +525,18 @@ private fun TodoListDetail(
                     }
                 },
                 actions = {
-                    if (readOnly) {
+                    IconButton(onClick = onRenameList) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Rename list",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (list.isArchived) {
                         TextButton(onClick = onUnarchiveList) {
                             Text("Unarchive", fontSize = 12.sp)
                         }
                     } else {
-                        IconButton(onClick = onRenameList) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = "Rename list",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
                         IconButton(onClick = onArchiveList) {
                             Icon(
                                 Icons.Default.Archive,
@@ -549,17 +549,15 @@ private fun TodoListDetail(
             )
         },
         floatingActionButton = {
-            if (!readOnly) {
-                FloatingActionButton(
-                    onClick = onAddTask,
-                    containerColor = MaterialTheme.colorScheme.primary
-                ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = "Add task to ${list.title}",
-                        tint = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
+            FloatingActionButton(
+                onClick = onAddTask,
+                containerColor = MaterialTheme.colorScheme.primary
+            ) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = "Add task to ${list.title}",
+                    tint = MaterialTheme.colorScheme.onPrimary
+                )
             }
         }
     ) { padding ->
@@ -591,8 +589,8 @@ private fun TodoListDetail(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (readOnly) {
-                        "Archived list — unarchive to edit tasks."
+                    text = if (list.isArchived) {
+                        "Archived list — still editable. Tap Unarchive to move it back to Active."
                     } else {
                         "Set a deadline on any task to auto-create a linked reminder. No alert setup here."
                     },
@@ -600,7 +598,7 @@ private fun TodoListDetail(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                if (!readOnly && doneCount > 0) {
+                if (doneCount > 0) {
                     TextButton(
                         onClick = { viewModel.clearCompleted(list.id) },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
@@ -617,7 +615,7 @@ private fun TodoListDetail(
                 ) {
                     Text(
                         text = if (listTodos.isEmpty()) {
-                            if (readOnly) "This list has no tasks." else "No tasks yet.\nTap + to add tasks; set a deadline to create a reminder automatically."
+                            "No tasks yet.\nTap + to add tasks; set a deadline to create a reminder automatically."
                         } else {
                             "No tasks in this view."
                         },
@@ -635,7 +633,6 @@ private fun TodoListDetail(
                     items(filtered, key = { it.id }) { todo ->
                         TodoRow(
                             todo = todo,
-                            readOnly = readOnly,
                             onCheckedChange = { viewModel.setDone(todo.id, it) },
                             onEdit = { onEditTask(todo) },
                             onDelete = { viewModel.deleteTodo(todo) }
@@ -650,7 +647,6 @@ private fun TodoListDetail(
 @Composable
 private fun TodoRow(
     todo: TodoRecord,
-    readOnly: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -669,12 +665,12 @@ private fun TodoRow(
         ) {
             Checkbox(
                 checked = todo.done,
-                onCheckedChange = if (readOnly) null else onCheckedChange
+                onCheckedChange = onCheckedChange
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .then(if (readOnly) Modifier else Modifier.clickable(onClick = onEdit))
+                    .clickable(onClick = onEdit)
                     .padding(vertical = 6.dp)
             ) {
                 Text(
@@ -720,31 +716,44 @@ private fun TodoRow(
                             )
                         }
                     }
+                    if (!todo.note.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "📝 ${todo.note}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (todo.done) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "📝 Tap to add a note about what was done",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
-            if (!readOnly) {
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = "Edit to-do",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = "Delete to-do",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "Edit to-do",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Delete to-do",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -815,11 +824,12 @@ private fun TodoEditDialog(
     listTitle: String,
     onDismiss: () -> Unit,
     onDelete: (TodoRecord) -> Unit,
-    onSave: (List<String>, Long?) -> Unit
+    onSave: (List<String>, Long?, String?) -> Unit
 ) {
     val context = LocalContext.current
     var text by remember(todo?.id) { mutableStateOf(todo?.text ?: "") }
     var deadline by remember(todo?.id) { mutableStateOf(todo?.deadline) }
+    var note by remember(todo?.id) { mutableStateOf(todo?.note ?: "") }
     val isEdit = todo != null
 
     Dialog(onDismissRequest = onDismiss) {
@@ -874,6 +884,20 @@ private fun TodoEditDialog(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
+                    text = "Note (optional — what was done)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    placeholder = { Text("e.g., Paid the bill, called back", fontSize = 14.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 3,
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
                     text = "Deadline (optional)",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -921,9 +945,9 @@ private fun TodoEditDialog(
                     Button(
                         onClick = {
                             if (isEdit) {
-                                onSave(listOf(text), deadline)
+                                onSave(listOf(text), deadline, note)
                             } else {
-                                onSave(todoLinesFromInput(text), deadline)
+                                onSave(todoLinesFromInput(text), deadline, note)
                             }
                         },
                         enabled = text.isNotBlank()
