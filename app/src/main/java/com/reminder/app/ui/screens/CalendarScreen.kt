@@ -1037,7 +1037,7 @@ fun TodoCalendarItem(
     } else {
         "No deadline"
     }
-    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1E4630) else Color(0xFFD6F5E0)
+    val workBackground = if (isSystemInDarkTheme()) Color(0xFF183B28) else Color(0xFFB7E8C9)
 
     Card(
         modifier = Modifier
