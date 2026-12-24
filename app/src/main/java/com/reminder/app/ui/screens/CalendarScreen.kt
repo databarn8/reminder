@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Home
@@ -37,11 +39,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reminder.app.data.Reminder
+import com.reminder.app.data.TodoRecord
 import com.reminder.app.ui.calendar.CalendarViewType
 import com.reminder.app.viewmodel.ReminderViewModel
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+
+private fun todoDate(todo: TodoRecord): LocalDate? =
+    todo.deadline?.let {
+        java.time.Instant.ofEpochMilli(it)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalDate()
+    }
+
+private fun todosOnDate(todos: List<TodoRecord>, date: LocalDate): List<TodoRecord> =
+    todos.filter { todoDate(it) == date }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,7 +65,9 @@ fun CalendarScreen(
     onReminderClick: (Reminder) -> Unit,
     onAddReminderWithDate: (LocalDate) -> Unit = { onAddReminder() },
     onHomeClick: () -> Unit = {},
-    newsCounts: Map<LocalDate, Int> = emptyMap()
+    newsCounts: Map<LocalDate, Int> = emptyMap(),
+    todoItems: List<TodoRecord> = emptyList(),
+    onTodoClick: (TodoRecord) -> Unit = {}
 ) {
     val reminders by viewModel.reminders.collectAsState()
     var currentDate by remember { mutableStateOf(LocalDate.now()) }
@@ -67,6 +82,7 @@ fun CalendarScreen(
             reminderDate == date
         }
     }
+    fun getTodosForDate(date: LocalDate): List<TodoRecord> = todosOnDate(todoItems, date)
     
     val monthFormatter = DateTimeFormatter.ofPattern("MMMM yyyy")
 
@@ -155,7 +171,9 @@ fun CalendarScreen(
                 }
 
                 Text(
-                    text = "${reminders.size} reminder${if (reminders.size != 1) "s" else ""}",
+                    text = "${reminders.size} reminder${if (reminders.size != 1) "s" else ""} · " +
+                            "${todoItems.count { it.deadline != null }} to-do" +
+                            if (todoItems.count { it.deadline != null } != 1) "s" else "",
                     style = MaterialTheme.typography.bodyMedium
                 )
 
@@ -202,7 +220,9 @@ fun CalendarScreen(
                     DailyView(
                         currentDate = currentDate,
                         reminders = getRemindersForDate(currentDate),
+                        todos = getTodosForDate(currentDate),
                         onReminderClick = onReminderClick,
+                        onTodoClick = onTodoClick,
                         onDateClick = { date -> currentDate = date }
                     )
                 }
@@ -210,7 +230,9 @@ fun CalendarScreen(
                     WeeklyView(
                         currentDate = currentDate,
                         reminders = reminders,
+                        todoItems = todoItems,
                         onReminderClick = onReminderClick,
+                        onTodoClick = onTodoClick,
                         onDateClick = { date -> currentDate = date }
                     )
                 }
@@ -218,20 +240,21 @@ fun CalendarScreen(
                     MonthlyView(
                         currentDate = currentDate,
                         reminders = reminders,
+                        todoItems = todoItems,
                         onReminderClick = onReminderClick,
                         currentViewType = currentViewType,
                         newsCounts = newsCounts,
                         onDateClick = { date ->
-                            android.util.Log.d("CalendarTest", "CalendarScreen MonthlyView onDateClick: $date")
-                            currentDate = date
                             val dayReminders = getRemindersForDate(date)
-                            android.util.Log.d("CalendarTest", "Day has ${dayReminders.size} reminders")
-                            if (dayReminders.isEmpty()) {
-                                android.util.Log.d("CalendarTest", "No reminders - calling onAddReminderWithDate")
-                                onAddReminderWithDate(date)
-                            } else {
-                                android.util.Log.d("CalendarTest", "Has reminders - showing first one")
+                            val dayTodos = getTodosForDate(date)
+                            currentDate = date
+                            if (dayReminders.isNotEmpty()) {
                                 onReminderClick(dayReminders.first())
+                            } else if (dayTodos.isNotEmpty()) {
+                                // A day with only to-dos opens its day view.
+                                currentViewType = CalendarViewType.DAILY
+                            } else {
+                                onAddReminderWithDate(date)
                             }
                         }
                     )
@@ -240,6 +263,7 @@ fun CalendarScreen(
                     YearlyView(
                         currentDate = currentDate,
                         reminders = reminders,
+                        todoItems = todoItems,
                         onReminderClick = onReminderClick,
                         onDateClick = { date ->
                             android.util.Log.d("CalendarTest", "CalendarScreen YearlyView onDateClick: $date - switching to monthly view")
@@ -257,7 +281,9 @@ fun CalendarScreen(
 fun DailyView(
     currentDate: LocalDate,
     reminders: List<Reminder>,
+    todos: List<TodoRecord> = emptyList(),
     onReminderClick: (Reminder) -> Unit,
+    onTodoClick: (TodoRecord) -> Unit = {},
     onDateClick: (LocalDate) -> Unit
 ) {
     Card(
@@ -277,13 +303,14 @@ fun DailyView(
             )
             
             Text(
-                text = "${reminders.size} reminder${if (reminders.size != 1) "s" else ""}",
+                text = "${reminders.size} reminder${if (reminders.size != 1) "s" else ""} · " +
+                        "${todos.size} to-do${if (todos.size != 1) "s" else ""}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 16.dp)
             )
             
-            if (reminders.isEmpty()) {
+            if (reminders.isEmpty() && todos.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -301,7 +328,7 @@ fun DailyView(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "No reminders for this day",
+                            text = "No reminders or to-dos for this day",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -318,6 +345,24 @@ fun DailyView(
                             onClick = { onReminderClick(reminder) }
                         )
                     }
+                    if (todos.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "To-dos",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                        items(todos.size) { index ->
+                            val todo = todos[index]
+                            TodoCalendarItem(
+                                todo = todo,
+                                onClick = { onTodoClick(todo) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -328,7 +373,9 @@ fun DailyView(
 fun WeeklyView(
     currentDate: LocalDate,
     reminders: List<Reminder>,
+    todoItems: List<TodoRecord> = emptyList(),
     onReminderClick: (Reminder) -> Unit,
+    onTodoClick: (TodoRecord) -> Unit = {},
     onDateClick: (LocalDate) -> Unit
 ) {
     val weekStart = currentDate.with(java.time.DayOfWeek.MONDAY)
@@ -381,6 +428,7 @@ fun WeeklyView(
                 items((0..6).toList()) { dayOffset ->
                     val date = weekStart.plusDays(dayOffset.toLong())
                     val dayReminders = getRemindersForDate(date)
+                    val dayTodos = todosOnDate(todoItems, date)
                     val isToday = date == LocalDate.now()
                     
                     Card(
@@ -407,6 +455,7 @@ fun WeeklyView(
                             containerColor = when {
                                 isToday -> MaterialTheme.colorScheme.primaryContainer
                                 dayReminders.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer
+                                dayTodos.isNotEmpty() -> MaterialTheme.colorScheme.tertiaryContainer
                                 else -> MaterialTheme.colorScheme.surface
                             }
                         ),
@@ -442,6 +491,26 @@ fun WeeklyView(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
+                            if (dayTodos.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(1.dp),
+                                    modifier = Modifier.padding(top = 2.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        contentDescription = "To-dos",
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                    Text(
+                                        text = "${dayTodos.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 8.sp,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -451,16 +520,17 @@ fun WeeklyView(
             
             // Selected day details
             val selectedDayReminders = getRemindersForDate(currentDate)
+            val selectedDayTodos = todosOnDate(todoItems, currentDate)
             Text(
-                text = "Reminders for ${currentDate.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}",
+                text = "Reminders & to-dos for ${currentDate.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
             
-            if (selectedDayReminders.isEmpty()) {
+            if (selectedDayReminders.isEmpty() && selectedDayTodos.isEmpty()) {
                 Text(
-                    text = "No reminders selected",
+                    text = "No reminders or to-dos selected",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -476,6 +546,13 @@ fun WeeklyView(
                             onClick = { onReminderClick(reminder) }
                         )
                     }
+                    items(selectedDayTodos.size) { index ->
+                        val todo = selectedDayTodos[index]
+                        TodoCalendarItem(
+                            todo = todo,
+                            onClick = { onTodoClick(todo) }
+                        )
+                    }
                 }
             }
         }
@@ -486,6 +563,7 @@ fun WeeklyView(
 fun MonthlyView(
     currentDate: LocalDate,
     reminders: List<Reminder>,
+    todoItems: List<TodoRecord> = emptyList(),
     onReminderClick: (Reminder) -> Unit,
     currentViewType: CalendarViewType,
     onDateClick: (LocalDate) -> Unit,
@@ -587,6 +665,7 @@ fun MonthlyView(
                     if (day != null) {
                         val date = currentDate.withDayOfMonth(day)
                         val dayReminders = getRemindersForDate(date)
+                        val dayTodos = todosOnDate(todoItems, date)
                         val isToday = date == LocalDate.now()
                         
                         Card(
@@ -597,6 +676,7 @@ fun MonthlyView(
                                 containerColor = when {
                                     isToday -> MaterialTheme.colorScheme.primaryContainer
                                     dayReminders.isNotEmpty() -> MaterialTheme.colorScheme.secondaryContainer
+                                    dayTodos.isNotEmpty() -> MaterialTheme.colorScheme.tertiaryContainer
                                     else -> MaterialTheme.colorScheme.surface
                                 }
                             ),
@@ -671,6 +751,26 @@ fun MonthlyView(
                                             )
                                         }
                                     }
+                                    if (dayTodos.isNotEmpty()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.CheckCircle,
+                                                contentDescription = "To-dos",
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                            Text(
+                                                text = "${dayTodos.size}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 7.sp,
+                                                color = MaterialTheme.colorScheme.tertiary
+                                            )
+                                        }
+                                    }
                                     val newsToday = newsCounts[date] ?: 0
                                     if (newsToday > 0) {
                                         Row(
@@ -708,6 +808,7 @@ fun MonthlyView(
 fun YearlyView(
     currentDate: LocalDate,
     reminders: List<Reminder>,
+    todoItems: List<TodoRecord> = emptyList(),
     onReminderClick: (Reminder) -> Unit,
     onDateClick: (LocalDate) -> Unit
 ) {
@@ -746,6 +847,10 @@ fun YearlyView(
                             .atZone(java.time.ZoneId.systemDefault())
                             .toLocalDate()
                         reminderDate.year == year && reminderDate.monthValue == month
+                    }
+                    val monthTodos = todoItems.filter { todo ->
+                        val d = todoDate(todo)
+                        d != null && d.year == year && d.monthValue == month
                     }
 
                     Card(
@@ -840,9 +945,89 @@ fun YearlyView(
                                     )
                                 }
                             }
+                            if (monthTodos.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(top = 2.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CheckCircle,
+                                        contentDescription = "To-dos",
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "${monthTodos.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun TodoCalendarItem(
+    todo: TodoRecord,
+    onClick: () -> Unit
+) {
+    val deadline = todo.deadline
+    val deadlineText = if (deadline != null) {
+        java.time.Instant.ofEpochMilli(deadline)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalDateTime()
+            .format(DateTimeFormatter.ofPattern("MMM d, h:mm a"))
+    } else {
+        "No deadline"
+    }
+    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1F3440) else Color(0xFFE7F3FF)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 4.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (todo.isWork) workBackground else MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = "To-do",
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = todo.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = (if (todo.done) "Done · " else "To-do · ") + deadlineText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (todo.isWork) {
+                Text(
+                    text = "💼 Work",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }

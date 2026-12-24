@@ -246,6 +246,7 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                     val newsItems by newsViewModel.items.collectAsState()
+                    val todoItems by todoViewModel.items.collectAsState()
                     val newsCounts = remember(newsItems) {
                         newsItems.groupingBy { it.publishedDate }.eachCount()
                     }
@@ -383,6 +384,10 @@ class MainActivity : ComponentActivity() {
                             CalendarScreen(
                                 viewModel = viewModel,
                                 newsCounts = newsCounts,
+                                todoItems = todoItems,
+                                onTodoClick = { todo ->
+                                    navController.navigate("todo_list/open/${todo.id}")
+                                },
                                 onBack = { navController.popBackStack() },
                                 onAddReminder = { navController.navigate("input_screen") },
                                 onReminderClick = { reminder ->

@@ -401,12 +401,20 @@ private fun TodoListCard(
     val done = todos.count { it.done }
     val nextDeadline = todos.filter { !it.done && it.deadline != null }.minOfOrNull { it.deadline!! }
     val overdue = nextDeadline != null && nextDeadline < System.currentTimeMillis()
+    val isWorkList = list.title.contains("work", ignoreCase = true) ||
+            (todos.isNotEmpty() && todos.all { it.isWork })
+    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1F3440) else Color(0xFFE7F3FF)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 4.dp)
-            .clickable(onClick = onOpen)
+            .clickable(onClick = onOpen),
+        colors = if (isWorkList) {
+            CardDefaults.cardColors(containerColor = workBackground)
+        } else {
+            CardDefaults.cardColors()
+        }
     ) {
         Row(
             modifier = Modifier
@@ -710,14 +718,15 @@ private fun TodoRow(
     val overdue = isTodoOverdue(todo.deadline, todo.done)
     val subtasks = remember(todo.subtasks) { todo.subtaskList() }
     val overdueBackground = if (isSystemInDarkTheme()) Color(0xFF4A2F1F) else Color(0xFFFFF0D9)
+    val workBackground = if (isSystemInDarkTheme()) Color(0xFF1F3440) else Color(0xFFE7F3FF)
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 4.dp),
-        colors = if (overdue) {
-            CardDefaults.cardColors(containerColor = overdueBackground)
-        } else {
-            CardDefaults.cardColors()
+        colors = when {
+            overdue -> CardDefaults.cardColors(containerColor = overdueBackground)
+            todo.isWork -> CardDefaults.cardColors(containerColor = workBackground)
+            else -> CardDefaults.cardColors()
         }
     ) {
         Row(
@@ -898,39 +907,48 @@ private fun TodoListNameDialog(
             elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState())
+                modifier = Modifier.padding(16.dp)
             ) {
-                Text(
-                    text = if (isEdit) "Rename list" else "New to-do list",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("List title") },
-                    placeholder = { Text("e.g., Shopping, Tell wife, Call Lauren", fontSize = 14.sp) },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isEdit) "Rename list" else "New to-do list",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = onDismiss,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    ) {
+                        Text("Cancel", fontSize = 12.sp)
+                    }
                     Button(
                         onClick = { onSave(title) },
-                        enabled = title.isNotBlank()
+                        enabled = title.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        Text(if (isEdit) "Save" else "Create")
+                        Text(if (isEdit) "Save" else "Create", fontSize = 13.sp)
                     }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("List title") },
+                        placeholder = { Text("e.g., Shopping, Tell wife, Call Lauren", fontSize = 14.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
+                    )
                 }
             }
         }
@@ -971,6 +989,13 @@ private fun TodoEditDialog(
     fun extendBy(days: Int) {
         deadline?.let { applyDeadline(addDays(it, days)) }
     }
+    fun saveCurrent() {
+        if (isEdit) {
+            onSave(listOf(text), deadline, note, originalDeadline, subtasks, isWork)
+        } else {
+            onSave(todoLinesFromInput(text), deadline, note, originalDeadline, emptyList(), isWork)
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -983,14 +1008,13 @@ private fun TodoEditDialog(
             elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState())
+                modifier = Modifier.padding(14.dp)
             ) {
+                // Save/Add stays at the top, above the keyboard and long lists.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = if (isEdit) "Edit to-do" else "Add to $listTitle",
@@ -1002,12 +1026,38 @@ private fun TodoEditDialog(
                         modifier = Modifier.weight(1f)
                     )
                     if (isEdit) {
-                        TextButton(onClick = { todo?.let { onDelete(it) } }) {
-                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        IconButton(
+                            onClick = { todo?.let { onDelete(it) } },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Delete to-do",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
+                    }
+                    TextButton(
+                        onClick = onDismiss,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                    ) {
+                        Text("Cancel", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = { saveCurrent() },
+                        enabled = text.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(if (isEdit) "Save" else "Add", fontSize = 13.sp)
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -1225,27 +1275,7 @@ private fun TodoEditDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Button(
-                        onClick = {
-                            if (isEdit) {
-                                onSave(listOf(text), deadline, note, originalDeadline, subtasks, isWork)
-                            } else {
-                                onSave(todoLinesFromInput(text), deadline, note, originalDeadline, emptyList(), isWork)
-                            }
-                        },
-                        enabled = text.isNotBlank()
-                    ) {
-                        Text(if (isEdit) "Save" else "Add")
-                    }
-                }
+            }
             }
         }
     }
