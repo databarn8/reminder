@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +27,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -48,10 +50,25 @@ private enum class TodoFilter(val label: String) {
     DEADLINE("Deadline")
 }
 
+private enum class TodoSort(val label: String) {
+    DUE("Due soonest"),
+    NEWEST("Newest added")
+}
+
 private fun filterTodos(all: List<TodoRecord>, filter: TodoFilter): List<TodoRecord> =
     when (filter) {
         TodoFilter.ALL -> all
         TodoFilter.DEADLINE -> all.filter { it.deadline != null }
+    }
+
+private fun sortTodos(all: List<TodoRecord>, sort: TodoSort): List<TodoRecord> =
+    when (sort) {
+        TodoSort.DUE -> all.sortedWith(
+            compareBy<TodoRecord> { it.deadline == null }
+                .thenBy { it.deadline ?: Long.MAX_VALUE }
+                .thenByDescending { it.createdAt }
+        )
+        TodoSort.NEWEST -> all.sortedByDescending { it.createdAt }
     }
 
 private fun addDays(timestamp: Long, days: Int): Long =
@@ -486,10 +503,13 @@ private fun TodoListDetail(
     onEditTask: (TodoRecord) -> Unit
 ) {
     val listTodos = allTodos.filter { it.listId == list.id }
-    // All is the default; filter chips can narrow to checked or unchecked.
+    // All is the default; Deadline shows only tasks with a deadline.
+    // Sort defaults to due-soonest: overdue first, then nearest upcoming, undated last.
     var filter by remember(list.id) { mutableStateOf(TodoFilter.ALL) }
-    val filtered = remember(listTodos, filter) {
-        filterTodos(listTodos, filter)
+    var sortMode by remember(list.id) { mutableStateOf(TodoSort.DUE) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+    val filtered = remember(listTodos, filter, sortMode) {
+        sortTodos(filterTodos(listTodos, filter), sortMode)
     }
     val openCount = listTodos.count { !it.done }
     val doneCount = listTodos.count { it.done }
@@ -582,6 +602,28 @@ private fun TodoListDetail(
                         label = { Text(range.label, fontSize = 12.sp) }
                     )
                 }
+                Box {
+                    TextButton(
+                        onClick = { sortMenuExpanded = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("Sort: ${sortMode.label} ▾", fontSize = 12.sp)
+                    }
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false }
+                    ) {
+                        TodoSort.values().forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    sortMode = option
+                                    sortMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
 
             Row(
@@ -654,10 +696,16 @@ private fun TodoRow(
     onDelete: () -> Unit
 ) {
     val overdue = isTodoOverdue(todo.deadline, todo.done)
+    val overdueBackground = if (isSystemInDarkTheme()) Color(0xFF4A2F1F) else Color(0xFFFFF0D9)
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        colors = if (overdue) {
+            CardDefaults.cardColors(containerColor = overdueBackground)
+        } else {
+            CardDefaults.cardColors()
+        }
     ) {
         Row(
             modifier = Modifier
