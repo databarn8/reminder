@@ -37,6 +37,7 @@ import com.reminder.app.data.TodoListRecord
 import com.reminder.app.data.TodoRecord
 import com.reminder.app.data.todoLinesFromInput
 import com.reminder.app.utils.formatTodoDeadline
+import com.reminder.app.utils.formatTodoTimestamp
 import com.reminder.app.utils.isTodoOverdue
 import com.reminder.app.viewmodel.TodoViewModel
 import java.util.Calendar
@@ -720,6 +721,17 @@ private fun TodoRow(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    val checkedLabel = if (todo.done) {
+                        " · Checked " + (todo.checkedAt?.let { formatTodoTimestamp(it) } ?: "time not recorded")
+                    } else {
+                        ""
+                    }
+                    Text(
+                        text = "🕒 Created ${formatTodoTimestamp(todo.createdAt)}$checkedLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             IconButton(
@@ -923,6 +935,25 @@ private fun TodoEditDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (todo != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = buildString {
+                            append("🕒 Created: ${formatTodoTimestamp(todo.createdAt)}")
+                            todo.updatedAt?.let { append("\n✏️ Last updated: ${formatTodoTimestamp(it)}") }
+                            append(
+                                when {
+                                    todo.done && todo.checkedAt != null ->
+                                        "\n✅ Checked: ${formatTodoTimestamp(todo.checkedAt)}"
+                                    todo.done -> "\n✅ Checked: time not recorded"
+                                    else -> "\n⬜ Checked: not yet"
+                                }
+                            )
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

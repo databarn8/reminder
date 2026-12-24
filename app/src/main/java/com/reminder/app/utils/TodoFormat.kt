@@ -27,3 +27,12 @@ fun formatTodoDeadline(deadline: Long?): String {
 
 fun isTodoOverdue(deadline: Long?, done: Boolean): Boolean =
     !done && deadline != null && deadline < System.currentTimeMillis()
+
+/** Short date/time for recorded timestamps: Dec 24, 12:38 AM (year shown if different). */
+fun formatTodoTimestamp(timestamp: Long): String {
+    val cal = Calendar.getInstance().apply { timeInMillis = timestamp }
+    val now = Calendar.getInstance()
+    val sameYear = cal.get(Calendar.YEAR) == now.get(Calendar.YEAR)
+    val pattern = if (sameYear) "MMM d, h:mm a" else "MMM d, yyyy h:mm a"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(timestamp))
+}

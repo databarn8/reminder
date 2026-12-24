@@ -16,5 +16,7 @@ data class TodoRecord(
     val createdAt: Long = System.currentTimeMillis(),
     val reminderId: Int? = null,
     val listId: String? = null,
-    val note: String? = null
+    val note: String? = null,
+    val updatedAt: Long? = null,
+    val checkedAt: Long? = null
 )

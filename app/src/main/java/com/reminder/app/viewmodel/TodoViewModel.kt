@@ -96,13 +96,15 @@ class TodoViewModel(
             lines.forEach { line ->
                 val text = line.trim()
                 if (text.isEmpty()) return@forEach
+                val now = System.currentTimeMillis()
                 val todo = TodoRecord(
                     id = UUID.randomUUID().toString(),
                     text = text,
                     deadline = deadline,
-                    createdAt = System.currentTimeMillis(),
+                    createdAt = now,
                     listId = listId,
-                    note = cleanNote
+                    note = cleanNote,
+                    updatedAt = now
                 )
                 todoDao.insert(todo)
                 if (deadline != null) syncReminder(todo)
@@ -112,15 +114,21 @@ class TodoViewModel(
 
     fun updateTodo(todo: TodoRecord) {
         viewModelScope.launch {
-            todoDao.update(todo)
-            syncReminder(todo)
+            val updated = todo.copy(updatedAt = System.currentTimeMillis())
+            todoDao.update(updated)
+            syncReminder(updated)
         }
     }
 
     fun setDone(id: String, done: Boolean) {
         viewModelScope.launch {
             val todo = todoDao.byId(id) ?: return@launch
-            val updated = todo.copy(done = done)
+            val now = System.currentTimeMillis()
+            val updated = todo.copy(
+                done = done,
+                checkedAt = if (done) now else null,
+                updatedAt = now
+            )
             todoDao.update(updated)
             syncReminder(updated)
         }
