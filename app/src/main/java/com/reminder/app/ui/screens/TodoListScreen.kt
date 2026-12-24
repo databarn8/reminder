@@ -54,6 +54,12 @@ private enum class TodoFilter(val label: String) {
     DEADLINE("Deadline")
 }
 
+private enum class ListGroupFilter(val label: String) {
+    ALL("All"),
+    WORK("Work"),
+    PERSONAL("Personal")
+}
+
 private enum class TodoSort(val label: String) {
     DUE("Due soonest"),
     NEWEST("Newest added")
@@ -186,12 +192,12 @@ fun TodoListScreen(
         TodoListNameDialog(
             list = editingList,
             onDismiss = { showNameDialog = false },
-            onSave = { title ->
+            onSave = { title, isWork ->
                 val current = editingList
                 if (current != null) {
-                    viewModel.renameList(current, title)
+                    viewModel.renameList(current, title, isWork)
                 } else {
-                    val newId = viewModel.createList(title)
+                    val newId = viewModel.createList(title, isWork)
                     showArchived = false
                     selectedListId = newId
                 }
@@ -226,6 +232,7 @@ fun TodoListScreen(
         TodoEditDialog(
             todo = editingTodo,
             listTitle = selectedList.title,
+            listIsWork = selectedList.isWork,
             onDismiss = { showTaskEditor = false },
             onDelete = { todo ->
                 viewModel.deleteTodo(todo)
@@ -273,9 +280,18 @@ private fun TodoListsOverview(
 ) {
     val activeLists = lists.filter { !it.isArchived }
     val archivedLists = lists.filter { it.isArchived }
-    val shown = if (showArchived) archivedLists else activeLists
+    val workLists = activeLists.filter { it.isWork }
+    val personalLists = activeLists.filter { !it.isWork }
+    var groupFilter by remember { mutableStateOf(ListGroupFilter.ALL) }
     val activeIds = remember(activeLists) { activeLists.map { it.id }.toSet() }
     val openActive = allTodos.count { !it.done && it.listId in activeIds }
+
+    val visibleLists = when {
+        showArchived -> archivedLists
+        groupFilter == ListGroupFilter.ALL -> activeLists
+        groupFilter == ListGroupFilter.WORK -> workLists
+        else -> personalLists
+    }
 
     Scaffold(
         topBar = {
@@ -284,7 +300,7 @@ private fun TodoListsOverview(
                     Column {
                         Text("To-do lists", fontWeight = FontWeight.Bold)
                         Text(
-                            "$openActive open · ${activeLists.size} active · ${archivedLists.size} archived",
+                            "$openActive open · ${workLists.size} work · ${personalLists.size} personal",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -302,6 +318,16 @@ private fun TodoListsOverview(
                         IconButton(onClick = onBack) {
                             Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                         }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { onShowArchivedChange(!showArchived) }) {
+                        Icon(
+                            Icons.Default.Archive,
+                            contentDescription = if (showArchived) "Back to active lists" else "Archived lists",
+                            tint = if (showArchived) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             )
@@ -330,36 +356,55 @@ private fun TodoListsOverview(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FilterChip(
-                    selected = !showArchived,
-                    onClick = { onShowArchivedChange(false) },
-                    label = { Text("Active (${activeLists.size})") }
+                    selected = !showArchived && groupFilter == ListGroupFilter.ALL,
+                    onClick = {
+                        onShowArchivedChange(false)
+                        groupFilter = ListGroupFilter.ALL
+                    },
+                    label = { Text("All (${activeLists.size})", fontSize = 12.sp) }
                 )
                 FilterChip(
-                    selected = showArchived,
-                    onClick = { onShowArchivedChange(true) },
-                    label = { Text("Archived (${archivedLists.size})") }
+                    selected = !showArchived && groupFilter == ListGroupFilter.WORK,
+                    onClick = {
+                        onShowArchivedChange(false)
+                        groupFilter = ListGroupFilter.WORK
+                    },
+                    label = { Text("Work (${workLists.size})", fontSize = 12.sp) }
+                )
+                FilterChip(
+                    selected = !showArchived && groupFilter == ListGroupFilter.PERSONAL,
+                    onClick = {
+                        onShowArchivedChange(false)
+                        groupFilter = ListGroupFilter.PERSONAL
+                    },
+                    label = { Text("Personal (${personalLists.size})", fontSize = 12.sp) }
                 )
             }
             Text(
-                text = "Create a list like Shopping, Tell wife or Call Lauren. Open a list to add, edit or delete its tasks.",
+                text = if (showArchived) {
+                    "Archived lists — tap Unarchive on a list to move it back."
+                } else {
+                    "Filter All, Work or Personal — tap a list title to open its tasks and detailed items."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
             )
 
-            if (shown.isEmpty()) {
+            if (visibleLists.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (showArchived) {
-                            "No archived lists yet."
-                        } else {
-                            "No to-do lists yet.\nTap + to create one, e.g. Shopping."
+                        text = when {
+                            showArchived -> "No archived lists yet."
+                            groupFilter == ListGroupFilter.WORK -> "No Work lists yet.\nTap + to create one and choose Work."
+                            groupFilter == ListGroupFilter.PERSONAL -> "No Personal lists yet.\nTap + to create one."
+                            else -> "No to-do lists yet.\nTap + to create one, e.g. Shopping."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -372,20 +417,72 @@ private fun TodoListsOverview(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
-                    items(shown, key = { it.id }) { list ->
-                        TodoListCard(
-                            list = list,
-                            todos = allTodos.filter { it.listId == list.id },
-                            onOpen = { onOpenList(list) },
-                            onRename = { onRenameList(list) },
-                            onArchive = { onArchiveList(list) },
-                            onUnarchive = { onUnarchiveList(list) }
-                        )
+                    if (showArchived) {
+                        items(archivedLists, key = { it.id }) { list ->
+                            TodoListCard(
+                                list = list,
+                                todos = allTodos.filter { it.listId == list.id },
+                                onOpen = { onOpenList(list) },
+                                onRename = { onRenameList(list) },
+                                onArchive = { onArchiveList(list) },
+                                onUnarchive = { onUnarchiveList(list) }
+                            )
+                        }
+                    } else if (groupFilter == ListGroupFilter.ALL) {
+                        if (workLists.isNotEmpty()) {
+                            item { TodoListGroupHeader("Work", workLists.size) }
+                            items(workLists, key = { it.id }) { list ->
+                                TodoListCard(
+                                    list = list,
+                                    todos = allTodos.filter { it.listId == list.id },
+                                    onOpen = { onOpenList(list) },
+                                    onRename = { onRenameList(list) },
+                                    onArchive = { onArchiveList(list) },
+                                    onUnarchive = { onUnarchiveList(list) }
+                                )
+                            }
+                        }
+                        if (personalLists.isNotEmpty()) {
+                            item { TodoListGroupHeader("Personal", personalLists.size) }
+                            items(personalLists, key = { it.id }) { list ->
+                                TodoListCard(
+                                    list = list,
+                                    todos = allTodos.filter { it.listId == list.id },
+                                    onOpen = { onOpenList(list) },
+                                    onRename = { onRenameList(list) },
+                                    onArchive = { onArchiveList(list) },
+                                    onUnarchive = { onUnarchiveList(list) }
+                                )
+                            }
+                        }
+                    } else {
+                        val sectionLists = if (groupFilter == ListGroupFilter.WORK) workLists else personalLists
+                        items(sectionLists, key = { it.id }) { list ->
+                            TodoListCard(
+                                list = list,
+                                todos = allTodos.filter { it.listId == list.id },
+                                onOpen = { onOpenList(list) },
+                                onRename = { onRenameList(list) },
+                                onArchive = { onArchiveList(list) },
+                                onUnarchive = { onUnarchiveList(list) }
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TodoListGroupHeader(title: String, count: Int) {
+    Text(
+        text = "$title · $count list${if (count != 1) "s" else ""}",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp)
+    )
 }
 
 @Composable
@@ -401,8 +498,7 @@ private fun TodoListCard(
     val done = todos.count { it.done }
     val nextDeadline = todos.filter { !it.done && it.deadline != null }.minOfOrNull { it.deadline!! }
     val overdue = nextDeadline != null && nextDeadline < System.currentTimeMillis()
-    val isWorkList = list.title.contains("work", ignoreCase = true) ||
-            (todos.isNotEmpty() && todos.all { it.isWork })
+    val isWorkList = list.isWork
     val workBackground = if (isSystemInDarkTheme()) Color(0xFF183B28) else Color(0xFFB7E8C9)
 
     Card(
@@ -891,9 +987,10 @@ private fun TodoRow(
 private fun TodoListNameDialog(
     list: TodoListRecord?,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit
+    onSave: (String, Boolean) -> Unit
 ) {
     var title by remember(list?.id) { mutableStateOf(list?.title ?: "") }
+    var isWork by remember(list?.id) { mutableStateOf(list?.isWork ?: false) }
     val isEdit = list != null
 
     Dialog(onDismissRequest = onDismiss) {
@@ -928,7 +1025,7 @@ private fun TodoListNameDialog(
                         Text("Cancel", fontSize = 12.sp)
                     }
                     Button(
-                        onClick = { onSave(title) },
+                        onClick = { onSave(title, isWork) },
                         enabled = title.isNotBlank(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
@@ -949,6 +1046,27 @@ private fun TodoListNameDialog(
                         modifier = Modifier.fillMaxWidth(),
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "List type",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = isWork,
+                            onClick = { isWork = true },
+                            label = { Text("💼 Work", fontSize = 12.sp) }
+                        )
+                        FilterChip(
+                            selected = !isWork,
+                            onClick = { isWork = false },
+                            label = { Text("Personal", fontSize = 12.sp) }
+                        )
+                    }
                 }
             }
         }
@@ -959,6 +1077,7 @@ private fun TodoListNameDialog(
 private fun TodoEditDialog(
     todo: TodoRecord?,
     listTitle: String,
+    listIsWork: Boolean,
     onDismiss: () -> Unit,
     onDelete: (TodoRecord) -> Unit,
     onSave: (List<String>, Long?, String?, Long?, List<TodoSubtask>, Boolean) -> Unit
@@ -973,7 +1092,7 @@ private fun TodoEditDialog(
     var subtasks by remember(todo?.id) { mutableStateOf(todo?.subtaskList().orEmpty()) }
     var newSubtask by remember(todo?.id) { mutableStateOf("") }
     var isWork by remember(todo?.id) {
-        mutableStateOf(todo?.isWork ?: listTitle.equals("Work", ignoreCase = true))
+        mutableStateOf(todo?.isWork ?: listIsWork)
     }
     val isEdit = todo != null
 

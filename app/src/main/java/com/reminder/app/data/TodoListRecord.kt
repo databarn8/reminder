@@ -1,5 +1,6 @@
 package com.reminder.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -10,5 +11,6 @@ data class TodoListRecord(
     val title: String,
     val createdAt: Long = System.currentTimeMillis(),
     val isArchived: Boolean = false,
-    val archivedAt: Long? = null
+    val archivedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val isWork: Boolean = false
 )

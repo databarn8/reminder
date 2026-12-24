@@ -59,7 +59,7 @@ class TodoViewModel(
     }
 
     /** Creates a named list and returns its id so the screen can open it. */
-    fun createList(title: String): String {
+    fun createList(title: String, isWork: Boolean): String {
         val clean = title.trim()
         val id = UUID.randomUUID().toString()
         viewModelScope.launch {
@@ -67,18 +67,19 @@ class TodoViewModel(
                 TodoListRecord(
                     id = id,
                     title = clean,
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    isWork = isWork
                 )
             )
         }
         return id
     }
 
-    fun renameList(list: TodoListRecord, title: String) {
+    fun renameList(list: TodoListRecord, title: String, isWork: Boolean) {
         val clean = title.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch {
-            todoDao.updateList(list.copy(title = clean))
+            todoDao.updateList(list.copy(title = clean, isWork = isWork))
         }
     }
 

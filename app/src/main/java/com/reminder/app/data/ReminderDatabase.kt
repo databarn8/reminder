@@ -7,7 +7,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 
-@Database(entities = [Reminder::class, TodoRecord::class, TodoListRecord::class], version = 21, exportSchema = false)
+@Database(entities = [Reminder::class, TodoRecord::class, TodoListRecord::class], version = 22, exportSchema = false)
 abstract class ReminderDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun todoDao(): TodoDao
@@ -117,6 +117,14 @@ abstract class ReminderDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds a Work/Personal flag to each whole to-do list. */
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE todo_lists ADD COLUMN isWork INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("UPDATE todo_lists SET isWork = 1 WHERE LOWER(title) = 'work' OR id IN (SELECT DISTINCT listId FROM todo_items WHERE isWork = 1)")
+            }
+        }
+
         fun getDatabase(context: Context): ReminderDatabase {
             return INSTANCE ?: synchronized(this) {
                 // Check if we need to clear database due to schema issues
@@ -125,7 +133,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                         context.applicationContext,
                         ReminderDatabase::class.java,
                         "reminder_database"
-                    ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+                    ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
                     .fallbackToDestructiveMigration() // This will recreate DB on other schema changes
                     .build()
                     INSTANCE = instance
@@ -139,7 +147,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                             context.applicationContext,
                             ReminderDatabase::class.java,
                             "reminder_database"
-                        ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+                        ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
                         .fallbackToDestructiveMigration()
                         .build()
                         INSTANCE = instance
