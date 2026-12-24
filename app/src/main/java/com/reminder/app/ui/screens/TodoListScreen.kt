@@ -39,27 +39,19 @@ import com.reminder.app.data.todoLinesFromInput
 import com.reminder.app.utils.formatTodoDeadline
 import com.reminder.app.utils.isTodoOverdue
 import com.reminder.app.viewmodel.TodoViewModel
-import java.time.LocalDate
-import java.time.ZoneId
 import java.util.Calendar
 
 private enum class TodoFilter(val label: String) {
     ALL("All"),
-    TODAY("Today"),
-    THREE_DAYS("3 days"),
-    SEVEN_DAYS("7 days"),
-    THIRTY_DAYS("30 days"),
-    DONE("Done")
+    CHECKED("Checked"),
+    UNCHECKED("Unchecked")
 }
 
-private fun filterTodos(all: List<TodoRecord>, filter: TodoFilter, todayEnd: Long): List<TodoRecord> =
+private fun filterTodos(all: List<TodoRecord>, filter: TodoFilter): List<TodoRecord> =
     when (filter) {
         TodoFilter.ALL -> all
-        TodoFilter.DONE -> all.filter { it.done }
-        TodoFilter.TODAY -> all.filter { !it.done && it.deadline != null && it.deadline < todayEnd }
-        TodoFilter.THREE_DAYS -> all.filter { !it.done && it.deadline != null && it.deadline < todayEnd + 2 * 86_400_000L }
-        TodoFilter.SEVEN_DAYS -> all.filter { !it.done && it.deadline != null && it.deadline < todayEnd + 6 * 86_400_000L }
-        TodoFilter.THIRTY_DAYS -> all.filter { !it.done && it.deadline != null && it.deadline < todayEnd + 29 * 86_400_000L }
+        TodoFilter.CHECKED -> all.filter { it.done }
+        TodoFilter.UNCHECKED -> all.filter { !it.done }
     }
 
 private fun pickDeadline(context: Context, initial: Long?, onPicked: (Long) -> Unit) {
@@ -481,13 +473,10 @@ private fun TodoListDetail(
     onEditTask: (TodoRecord) -> Unit
 ) {
     val listTodos = allTodos.filter { it.listId == list.id }
+    // All is the default; filter chips can narrow to checked or unchecked.
     var filter by remember(list.id) { mutableStateOf(TodoFilter.ALL) }
-    val now = System.currentTimeMillis()
-    val todayEnd = remember(now) {
-        LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    }
-    val filtered = remember(listTodos, filter, todayEnd) {
-        filterTodos(listTodos, filter, todayEnd)
+    val filtered = remember(listTodos, filter) {
+        filterTodos(listTodos, filter)
     }
     val openCount = listTodos.count { !it.done }
     val doneCount = listTodos.count { it.done }

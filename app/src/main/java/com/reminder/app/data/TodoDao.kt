@@ -20,7 +20,7 @@ interface TodoDao {
     @Query("UPDATE todo_lists SET isArchived = :archived, archivedAt = :archivedAt WHERE id = :id")
     suspend fun setListArchived(id: String, archived: Boolean, archivedAt: Long?)
 
-    @Query("SELECT * FROM todo_items ORDER BY done ASC, CASE WHEN deadline IS NULL THEN 1 ELSE 0 END, deadline ASC, createdAt DESC")
+    @Query("SELECT * FROM todo_items ORDER BY CASE WHEN deadline IS NULL THEN 1 ELSE 0 END, deadline ASC, createdAt DESC")
     fun getAll(): Flow<List<TodoRecord>>
 
     @Query("SELECT * FROM todo_items WHERE id = :id")
