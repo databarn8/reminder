@@ -24,7 +24,7 @@ When a matching Yahoo Mail notification arrives and **Auto reminder — repeat e
 
 ## What makes the sound
 
-- **Watched sender:** `ohis.test@gmail.com` (editable in Reminder → Settings → Email Alerts)
+- **Target sender:** `ohis.test@gmail.com, L Hockey` (comma-separated aliases; Yahoo shows the Gmail display name `L Hockey` for web-sent mail instead of the address)
 - **Yahoo account:** `xu100@yahoo.com`
 - **Sound:** `Strong` (the app's alarm-stream alert tone)
 - **Only this sender:** other senders do not play Reminder's sound. Ongoing notifications and Yahoo group summaries are skipped; repeated updates are de-duplicated.
@@ -37,7 +37,7 @@ When a matching Yahoo Mail notification arrives and **Auto reminder — repeat e
   `com.reminder.app/com.reminder.app.utils.YahooMailNotificationListener`
 - **Play sound for matching mail:** ON
 - **Auto reminder — repeat every 5 min:** ON
-- **Target sender:** `ohis.test@gmail.com`
+- **Target sender:** `ohis.test@gmail.com, L Hockey` (aliases supported; comma/semicolon/newline separated; the first alias is shown in the reminder title)
 - **Sound:** `Strong`
 - **Flash color:** `Blue`
 - **Flash size:** `Tiny`
@@ -85,4 +85,4 @@ bash /home/pinetree/AI/refactor3/kiro/notify.sh "notification test N" "message b
 
 - **Diagnostic:** Reminder → Settings → Email Alerts → **Diagnostic** (shows last Yahoo notification text, `Target matched: YES/NO`, last alert time, count, and skip reason).
 
-Last verified with `notify.sh` test 7: `Target matched: true`, alert count incremented, `Yahoo Mail` reminder created (`New email from ohis.test@gmail.com / aistock: notification test 7`), primary + repeat alarms scheduled at +5 min and +10 min. Test reminder was deleted after verification. Also live-verified Tiny/Blue and 1/3-screen/Green alert layouts and the in-app **Preview alert style** button.
+Last verified with `notify.sh` test 7 (`ohis.test@gmail.com`) and an SMTP display-name test from `L Hockey <ohis.test@gmail.com>`: alias matched, alert count incremented, `Yahoo Mail` reminder created with subject `aistock: web display name test`, primary + repeat alarms scheduled. Test reminders were deleted after verification. Also live-verified Tiny/Blue and 1/3-screen/Green alert layouts and the in-app **Preview alert style** button.
