@@ -9,7 +9,7 @@ import org.junit.Test
 
 class NewsNoiseFilterTest {
 
-    private val defaults = NewsSettings()
+    private val defaults = NewsSettings(majorOnly = false)
 
     private fun item(
         id: Int,

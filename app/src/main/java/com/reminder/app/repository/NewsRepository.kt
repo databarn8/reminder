@@ -8,13 +8,15 @@ import com.reminder.app.utils.NewsFilterRules
 import com.reminder.app.utils.NewsNoiseFilter
 import com.reminder.app.utils.NewsSettings
 import com.reminder.app.utils.NewsSources
+import com.reminder.app.utils.MajorNewsClassifier
 import com.reminder.app.utils.StoryMatcher
 import kotlinx.coroutines.flow.Flow
 
 data class RefreshReport(
     val added: Int,
     val failedFeeds: List<String>,
-    val skippedJunk: Int = 0
+    val skippedJunk: Int = 0,
+    val skippedRoutine: Int = 0
 )
 
 class NewsRepository(private val dao: NewsDao) {
@@ -38,6 +40,7 @@ class NewsRepository(private val dao: NewsDao) {
         val storyKeys = dao.followedStoryKeys()
         val now = System.currentTimeMillis()
         var skipped = 0
+        var skippedRoutine = 0
         val fresh = outcome.headlines.mapNotNull { headline ->
             val item = headline.item
             if (item.title.isBlank() || item.link.isBlank()) return@mapNotNull null
@@ -46,6 +49,10 @@ class NewsRepository(private val dao: NewsDao) {
             }
             if (NewsNoiseFilter.isJunk(item.title, junkSettings, headline.source)) {
                 skipped++
+                return@mapNotNull null
+            }
+            if (junkSettings.majorOnly && !MajorNewsClassifier.isEarthShaking(item.title)) {
+                skippedRoutine++
                 return@mapNotNull null
             }
             val story = storyKeys.firstOrNull { StoryMatcher.matches(it, item.title) }
@@ -66,7 +73,8 @@ class NewsRepository(private val dao: NewsDao) {
         return RefreshReport(
             added = ids.count { it != -1L },
             failedFeeds = outcome.errors,
-            skippedJunk = skipped + removedOldJunk
+            skippedJunk = skipped + removedOldJunk,
+            skippedRoutine = skippedRoutine
         )
     }
 

@@ -40,6 +40,8 @@ class NewsViewModel(
         private set
     var lastSkippedJunk by mutableStateOf(0)
         private set
+    var lastSkippedRoutine by mutableStateOf(0)
+        private set
 
     private var clearJob: Job? = null
 
@@ -73,19 +75,24 @@ class NewsViewModel(
             lastRefresh = System.currentTimeMillis()
             refreshing = false
             lastSkippedJunk = report.skippedJunk
+            lastSkippedRoutine = report.skippedRoutine
             val added = report.added
             val failed = report.failedFeeds.size
             val total = feeds.size
             val skipped = report.skippedJunk
+            val routine = report.skippedRoutine
             val words = NewsFilterRules.parseKeywords(current.keywordsRaw)
+            val junkNote = if (skipped > 0) " · $skipped junk skipped" else ""
+            val routineNote = if (routine > 0) " · $routine routine skipped" else ""
             message = when {
-                added > 0 && failed == 0 && skipped > 0 ->
-                    "$added new · $skipped junk skipped"
                 added > 0 && failed == 0 ->
-                    if (added == 1) "1 new headline" else "$added new headlines"
+                    (if (added == 1) "1 new headline" else "$added new headlines") + junkNote + routineNote
                 added > 0 -> "$added new · $failed of $total feeds offline"
                 failed >= total -> "Offline — showing the saved library"
                 failed > 0 -> "No new headlines · $failed of $total feeds offline"
+                routine > 0 && skipped > 0 ->
+                    "No earth-shaking headlines · $routine routine + $skipped junk skipped"
+                routine > 0 -> "No earth-shaking headlines · $routine routine skipped"
                 skipped > 0 -> "No new real headlines · $skipped junk skipped"
                 words.isNotEmpty() -> "No new headlines matching your words"
                 else -> "No new headlines"
@@ -114,11 +121,27 @@ class NewsViewModel(
      */
     fun setBucket(item: NewsItem, bucket: String) {
         viewModelScope.launch {
-            when {
-                bucket == NewsNoiseFilter.BUCKET_JUNK ->
+            val wasJunk = item.bucket == NewsNoiseFilter.BUCKET_JUNK
+            when (bucket) {
+                NewsNoiseFilter.BUCKET_JUNK -> {
                     NewsPrefs.addJunkSignature(appContext, item.title)
-                item.bucket == NewsNoiseFilter.BUCKET_JUNK ->
-                    NewsPrefs.removeJunkSignature(appContext, item.title)
+                    NewsPrefs.addMlJunkExample(appContext, item.title)
+                }
+                NewsNoiseFilter.BUCKET_GOOD -> {
+                    if (wasJunk) NewsPrefs.removeJunkSignature(appContext, item.title)
+                    NewsPrefs.removeMlJunkExample(appContext, item.title)
+                    NewsPrefs.addMlGoodExample(appContext, item.title)
+                }
+                NewsNoiseFilter.BUCKET_REVIEW -> {
+                    if (wasJunk) NewsPrefs.removeJunkSignature(appContext, item.title)
+                    NewsPrefs.removeMlJunkExample(appContext, item.title)
+                    NewsPrefs.removeMlGoodExample(appContext, item.title)
+                }
+                else -> {
+                    if (wasJunk) NewsPrefs.removeJunkSignature(appContext, item.title)
+                    NewsPrefs.removeMlJunkExample(appContext, item.title)
+                    NewsPrefs.removeMlGoodExample(appContext, item.title)
+                }
             }
             repository.setBucket(item, bucket)
             settings = NewsPrefs.load(appContext)

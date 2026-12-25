@@ -66,7 +66,11 @@ data class NewsSettings(
     val junkEnabled: Boolean = true,
     val junkPhrasesRaw: String = NewsNoiseFilter.DEFAULT_PHRASES_RAW,
     val smartAdviceFilter: Boolean = true,
-    val junkSignatures: Set<String> = emptySet()
+    val junkSignatures: Set<String> = emptySet(),
+    val mlJunkExamples: Set<String> = emptySet(),
+    val mlGoodExamples: Set<String> = emptySet(),
+    /** Download/show only earth-shaking headlines (default on). */
+    val majorOnly: Boolean = true
 ) {
     val feeds: List<NewsFeed> get() = NewsSources.feedsFor(feedIds)
     val feedNames: Set<String> get() = feeds.mapTo(HashSet()) { it.name }
@@ -77,7 +81,8 @@ data class NewsSettings(
             junkEnabled &&
             junkPhrasesRaw.trim() == NewsNoiseFilter.DEFAULT_PHRASES_RAW.trim() &&
             smartAdviceFilter &&
-            junkSignatures.isEmpty()
+            junkSignatures.isEmpty() &&
+            majorOnly
 
     companion object {
         fun fromStored(
@@ -86,7 +91,10 @@ data class NewsSettings(
             junkEnabled: Boolean? = null,
             junkPhrases: String? = null,
             smartAdvice: Boolean? = null,
-            junkSignatures: Set<String>? = null
+            junkSignatures: Set<String>? = null,
+            mlJunkExamples: Set<String>? = null,
+            mlGoodExamples: Set<String>? = null,
+            majorOnly: Boolean? = null
         ): NewsSettings {
             val validIds = NewsSources.feeds.map { it.id }.toSet()
             val selected = if (ids == null) {
@@ -104,7 +112,18 @@ data class NewsSettings(
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
                     ?.toSet()
-                    ?: emptySet()
+                    ?: emptySet(),
+                mlJunkExamples = mlJunkExamples
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    ?: emptySet(),
+                mlGoodExamples = mlGoodExamples
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    ?: emptySet(),
+                majorOnly = majorOnly ?: true
             )
         }
     }
@@ -119,6 +138,10 @@ object NewsPrefs {
     private const val KEY_JUNK_PHRASES = "junk_phrases"
     private const val KEY_SMART_JUNK = "smart_junk_filter"
     private const val KEY_JUNK_SIGNATURES = "junk_signatures"
+    private const val KEY_ML_JUNK = "ml_junk_examples"
+    private const val KEY_ML_GOOD = "ml_good_examples"
+    private const val KEY_MAJOR_ONLY = "major_only"
+    private const val MAX_ML_EXAMPLES = 200
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -131,7 +154,10 @@ object NewsPrefs {
             junkEnabled = if (p.contains(KEY_JUNK_ENABLED)) p.getBoolean(KEY_JUNK_ENABLED, true) else null,
             junkPhrases = p.getString(KEY_JUNK_PHRASES, null),
             smartAdvice = if (p.contains(KEY_SMART_JUNK)) p.getBoolean(KEY_SMART_JUNK, true) else null,
-            junkSignatures = p.getStringSet(KEY_JUNK_SIGNATURES, null)
+            junkSignatures = p.getStringSet(KEY_JUNK_SIGNATURES, null),
+            mlJunkExamples = p.getStringSet(KEY_ML_JUNK, null),
+            mlGoodExamples = p.getStringSet(KEY_ML_GOOD, null),
+            majorOnly = if (p.contains(KEY_MAJOR_ONLY)) p.getBoolean(KEY_MAJOR_ONLY, true) else null
         )
     }
 
@@ -159,6 +185,10 @@ object NewsPrefs {
 
     fun setSmartAdviceFilter(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_SMART_JUNK, enabled).apply()
+    }
+
+    fun setMajorOnly(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_MAJOR_ONLY, enabled).apply()
     }
 
     /** Learns a junk pattern from a headline the user put in the Junk bucket. */
@@ -189,6 +219,56 @@ object NewsPrefs {
 
     fun clearJunkSignatures(context: Context) {
         prefs(context).edit().remove(KEY_JUNK_SIGNATURES).apply()
+    }
+
+    private fun updateMlSet(context: Context, key: String, title: String, add: Boolean, removeKey: String? = null) {
+        val p = prefs(context)
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        val current = p.getStringSet(key, emptySet())
+            ?.filter { it.isNotBlank() }
+            ?.toMutableSet()
+            ?: mutableSetOf()
+        if (add) {
+            if (current.size < MAX_ML_EXAMPLES || clean in current) current.add(clean)
+        } else {
+            current.remove(clean)
+        }
+        val editor = p.edit().putStringSet(key, current.toSet())
+        if (removeKey != null) {
+            val other = p.getStringSet(removeKey, emptySet())
+                ?.filter { it.isNotBlank() && it != clean }
+                ?.toSet()
+                ?: emptySet()
+            editor.putStringSet(removeKey, other)
+        }
+        editor.apply()
+    }
+
+    fun addMlJunkExample(context: Context, title: String) {
+        // One title is either a junk example or a real-news example.
+        updateMlSet(context, KEY_ML_JUNK, title, add = true, removeKey = KEY_ML_GOOD)
+    }
+
+    fun addMlGoodExample(context: Context, title: String) {
+        updateMlSet(context, KEY_ML_GOOD, title, add = true, removeKey = KEY_ML_JUNK)
+    }
+
+    fun removeMlJunkExample(context: Context, title: String) {
+        updateMlSet(context, KEY_ML_JUNK, title, add = false)
+    }
+
+    fun removeMlGoodExample(context: Context, title: String) {
+        updateMlSet(context, KEY_ML_GOOD, title, add = false)
+    }
+
+    /** Clears learned signatures and the ML feedback examples (keeps junk words/rules). */
+    fun clearLearned(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_JUNK_SIGNATURES)
+            .remove(KEY_ML_JUNK)
+            .remove(KEY_ML_GOOD)
+            .apply()
     }
 }
 
@@ -230,7 +310,9 @@ object NewsFilterRules {
                 item.bucket == NewsNoiseFilter.BUCKET_REVIEW
             val fitsJunk = item.followed || userApproved ||
                 !NewsNoiseFilter.isJunk(item.title, settings, item.source)
-            fitsSource && fitsWords && fitsJunk && matchesSearch(item, query)
+            val fitsMajor = !settings.majorOnly || item.followed || userApproved ||
+                MajorNewsClassifier.isEarthShaking(item.title)
+            fitsSource && fitsWords && fitsJunk && fitsMajor && matchesSearch(item, query)
         }
     }
 }

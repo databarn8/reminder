@@ -38,18 +38,31 @@ organised later without opening a browser.
   immediately; returning to News refreshes automatically. Unchecked kinds are
   hidden, while followed stories stay visible. News has no push alerts — it is
   an on-demand offline reader (tap refresh or open News to fetch).
+- **Earth-shaking news only (default ON)**: **News → ⚙ News setup →
+  Earth-shaking news only** downloads/shows only major headlines — wars,
+  ceasefires, mass-casualty disasters, central-bank/inflation shocks,
+  trade-war/chip-export fights, market extremes and big milestones. Routine
+  market wraps, previews/explainers, personal-finance and lifestyle pieces are
+  skipped at fetch time. Followed stories and Good/Review buckets stay visible.
+  Turn it off in News setup to see all non-junk news again.
 - **Junk filter + buckets**: **News → ⚙ News setup → Junk filter** is on by
   default. Junk headlines (personal-finance advice letters like MarketWatch
-  Moneyist, "I'm… / My husband… / Should I…" columns, plus editable junk
-  words/phrases) are skipped before saving and existing auto-detected junk is
-  removed from the saved library. The tag icon on a headline opens the bucket
-  chooser: **Good**, **Review** and **Junk**. Good/Review get their own filter
-  chips and override the automatic filter; Junk hides the headline immediately,
-  learns a topic signature from its title so similar future headlines are
-  skipped, and stays in the **Junk bucket** list in News setup for restore or
-  permanent delete. The setup page also lets you turn junk filtering off, edit
-  phrases, toggle the first-person advice rule, clear learned patterns, and
-  shows how many junk headlines were filtered on the last refresh.
+  Moneyist, "I'm… / My husband… / Should I…" columns, service listicles,
+  podcasts, stock-promo listicles, editable junk words/phrases) are skipped
+  before saving and existing auto-detected junk is removed from the saved
+  library. The tag icon opens the bucket chooser (**Good**, **Review**,
+  **Junk**); the trash icon removes a headline to Junk in **one tap**. Junk
+  hides the headline immediately, learns a title signature, stays in the
+  **Junk bucket** list in News setup for restore or permanent delete, and also
+  trains the local classifier. Good/Review get their own filter chips and
+  override the automatic filters.
+- **Local ML classifier (offline)**: a small Multinomial Naive Bayes classifier
+  (`NewsMlClassifier`) runs on the phone with no network, model download, API
+  key or quota. It learns from built-in labeled finance examples plus your
+  Good/Junk bucket marks; Good marks train "real news", Junk marks train
+  "junk". It catches paraphrased noise such as "An A.I. Agent Did My Holiday
+  Shopping…" that exact phrases miss. "Clear learned" resets the ML feedback
+  examples and learned patterns.
 - **Search saved news**: the magnifier in the News top bar opens a text search
   over every saved headline's title, summary and source (all words must match).
   Cancel closes it; zero-match states explain what is filtered.

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -117,7 +118,7 @@ fun NewsScreen(
     val grouped = remember(shown) {
         shown.groupBy { it.publishedDate }.toList().sortedByDescending { it.first }
     }
-    val unread = items.count { !it.read }
+    val unread = setupVisible.count { !it.read }
     val hiddenBySetup = items.size - setupVisible.size
 
     // First visit: fill the offline library automatically. On return from News
@@ -306,8 +307,10 @@ fun NewsScreen(
                             .format(DateTimeFormatter.ofPattern("HH:mm"))
                         append(" · refreshed $time")
                     }
+                    if (settings.majorOnly) append(" · earth-shaking only")
                     if (!settings.isDefault) append(" · custom setup")
                     if (viewModel.lastSkippedJunk > 0) append(" · ${viewModel.lastSkippedJunk} junk filtered")
+                    if (viewModel.lastSkippedRoutine > 0) append(" · ${viewModel.lastSkippedRoutine} routine skipped")
                     if (hiddenBySetup > 0) append(" · $hiddenBySetup hidden")
                 },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
@@ -373,6 +376,13 @@ fun NewsScreen(
                             actionLabel = null,
                             onAction = {}
                         )
+                        settings.majorOnly -> EmptyNewsState(
+                            title = "No earth-shaking headlines right now",
+                            detail = "Only major headlines are shown. Tap Refresh later, or turn off " +
+                                "Earth-shaking news only in News setup.",
+                            actionLabel = "Open News setup",
+                            onAction = onOpenSetup
+                        )
                         hiddenBySetup > 0 -> EmptyNewsState(
                             title = "No headlines match your News setup",
                             detail = "Change the kinds or words to bring saved headlines back.",
@@ -400,7 +410,15 @@ fun NewsScreen(
                                     },
                                     onFollow = { viewModel.toggleFollow(item) },
                                     onRemind = { onAddReminder(item) },
-                                    onBucket = { bucketTarget = item }
+                                    onBucket = { bucketTarget = item },
+                                    onRemove = {
+                                        viewModel.setBucket(item, NewsNoiseFilter.BUCKET_JUNK)
+                                        Toast.makeText(
+                                            context,
+                                            "Removed — moved to Junk & learned",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 )
                             }
                         }
@@ -555,7 +573,8 @@ private fun NewsRow(
     onOpen: () -> Unit,
     onFollow: () -> Unit,
     onRemind: () -> Unit,
-    onBucket: () -> Unit
+    onBucket: () -> Unit,
+    onRemove: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -569,34 +588,42 @@ private fun NewsRow(
     ) {
         Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = item.source.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = " · " + item.publishedTime.format(DateTimeFormatter.ofPattern("HH:mm")),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (item.storyKey != null) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape)
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = "story",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = item.source.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        text = " · " + item.publishedTime.format(DateTimeFormatter.ofPattern("HH:mm")),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    if (item.storyKey != null) {
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            Modifier
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), CircleShape)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "story",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onBucket, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onBucket, modifier = Modifier.size(34.dp)) {
                     Icon(
                         Icons.Default.Label,
                         contentDescription = when (item.bucket) {
@@ -612,18 +639,25 @@ private fun NewsRow(
                         }
                     )
                 }
-                IconButton(onClick = onFollow, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onFollow, modifier = Modifier.size(34.dp)) {
                     Icon(
                         Icons.Default.Star,
                         contentDescription = if (item.followed) "Unfollow story" else "Follow story",
                         tint = if (item.followed) Color(0xFFF2B01E) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                     )
                 }
-                IconButton(onClick = onRemind, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onRemind, modifier = Modifier.size(34.dp)) {
                     Icon(
                         Icons.Default.Add,
                         contentDescription = "Create a reminder from this headline",
                         tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Remove from News (move to Junk and learn)",
+                        tint = MaterialTheme.colorScheme.error
                     )
                 }
             }

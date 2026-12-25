@@ -78,6 +78,9 @@ fun NewsSetupScreen(
     var junkPhrases by remember { mutableStateOf(initial.junkPhrasesRaw) }
     var smartAdvice by remember { mutableStateOf(initial.smartAdviceFilter) }
     var learnedCount by remember { mutableStateOf(initial.junkSignatures.size) }
+    var mlJunkCount by remember { mutableStateOf(initial.mlJunkExamples.size) }
+    var mlGoodCount by remember { mutableStateOf(initial.mlGoodExamples.size) }
+    var majorOnly by remember { mutableStateOf(initial.majorOnly) }
     var showJunkBucket by remember { mutableStateOf(false) }
 
     fun saveIds(ids: Set<String>) {
@@ -95,8 +98,12 @@ fun NewsSetupScreen(
         NewsPrefs.setJunkPhrases(context, NewsNoiseFilter.DEFAULT_PHRASES_RAW)
         smartAdvice = true
         NewsPrefs.setSmartAdviceFilter(context, true)
-        NewsPrefs.clearJunkSignatures(context)
+        NewsPrefs.clearLearned(context)
         learnedCount = 0
+        mlJunkCount = 0
+        mlGoodCount = 0
+        majorOnly = true
+        NewsPrefs.setMajorOnly(context, true)
     }
 
     Scaffold(
@@ -174,6 +181,60 @@ fun NewsSetupScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
+                                "Earth-shaking news only",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Download only major headlines: wars, disasters, central-bank shocks, " +
+                                    "trade/export fights and market extremes",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = majorOnly,
+                            onCheckedChange = {
+                                majorOnly = it
+                                NewsPrefs.setMajorOnly(context, it)
+                            }
+                        )
+                    }
+                    if (majorOnly) {
+                        Text(
+                            "Only the top few percent of headlines are kept. Followed stories and Good/Review " +
+                                "buckets stay visible. Turn this off to see all non-junk news.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (viewModel.lastSkippedRoutine > 0) {
+                            Text(
+                                "Last refresh skipped ${viewModel.lastSkippedRoutine} routine headlines.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else {
+                        Text(
+                            "Off — all non-junk headlines are fetched and shown.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
                                 "Junk filter",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
@@ -229,31 +290,41 @@ fun NewsSetupScreen(
                                 }
                             )
                         }
+                        if (viewModel.lastSkippedJunk > 0) {
+                            Text(
+                                "Last refresh filtered ${viewModel.lastSkippedJunk} junk headlines.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "Learned from Junk marks: $learnedCount pattern" +
-                                    if (learnedCount == 1) "" else "s",
+                                "Learned: $learnedCount pattern" +
+                                    (if (learnedCount == 1) "" else "s") +
+                                    " · ML $mlJunkCount junk / $mlGoodCount real examples",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (learnedCount > 0) {
+                            if (learnedCount > 0 || mlJunkCount > 0 || mlGoodCount > 0) {
                                 TextButton(
                                     onClick = {
-                                        NewsPrefs.clearJunkSignatures(context)
+                                        NewsPrefs.clearLearned(context)
                                         learnedCount = 0
+                                        mlJunkCount = 0
+                                        mlGoodCount = 0
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                 ) { Text("Clear learned", fontSize = 11.sp) }
                             }
                         }
                         Text(
-                            "Tap the tag icon on a headline to put it in Good, Review or Junk. " +
-                                "Junk is removed from News automatically and teaches the filter similar titles. " +
-                                "Press the trash to delete it from the Junk bucket.",
+                            "The tag icon puts a headline in Good, Review or Junk; the trash icon removes it in one tap. " +
+                                "Junk is hidden from News automatically, teaches similar titles, and trains the on-device " +
+                                "ML classifier (Good marks train it as real news too). Deleted Junk stays in the Junk bucket.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

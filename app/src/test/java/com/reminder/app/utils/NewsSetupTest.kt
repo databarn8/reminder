@@ -135,11 +135,11 @@ class NewsSetupTest {
             item(3, "NPR Business", "Followed business news", followed = true),
             item(4, "Hacker News", "Tech news")
         )
-        val settings = NewsSettings(feedIds = setOf("bbc_world", "hn"), keywordsRaw = "")
+        val settings = NewsSettings(feedIds = setOf("bbc_world", "hn"), keywordsRaw = "", majorOnly = false)
         val visible = NewsFilterRules.visibleItems(items, settings)
         assertEquals(listOf(1, 3, 4), visible.map { it.id })
 
-        val words = NewsSettings(feedIds = setOf("bbc_world", "hn"), keywordsRaw = "tech")
+        val words = NewsSettings(feedIds = setOf("bbc_world", "hn"), keywordsRaw = "tech", majorOnly = false)
         assertEquals(listOf(3, 4), NewsFilterRules.visibleItems(items, words).map { it.id })
 
         assertEquals(
@@ -154,7 +154,7 @@ class NewsSetupTest {
             item(1, "BBC World", "World news"),
             item(2, "BBC World", "Followed world news", followed = true)
         )
-        val settings = NewsSettings(feedIds = emptySet(), keywordsRaw = "")
+        val settings = NewsSettings(feedIds = emptySet(), keywordsRaw = "", majorOnly = false)
         assertEquals(listOf(2), NewsFilterRules.visibleItems(items, settings).map { it.id })
     }
 }

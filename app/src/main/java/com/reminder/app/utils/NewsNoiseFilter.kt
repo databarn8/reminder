@@ -35,7 +35,24 @@ object NewsNoiseFilter {
         "my nephew",
         "my parents",
         "my mother-in-law",
-        "my father-in-law"
+        "my father-in-law",
+        // Service / lifestyle / promo noise seen in finance feeds
+        "Is the stock market open on",
+        "Will the post office",
+        "Post office deliver mail",
+        "Holiday hours",
+        "Cast guide",
+        "Warm weather hotels",
+        "Where you can escape",
+        "Travel hiccups",
+        "Odd Lots",
+        "Podcast",
+        "Best credit cards",
+        "Best savings accounts",
+        "How to save money",
+        "How to invest",
+        "What is a 401",
+        "Flying under the radar"
     )
 
     val DEFAULT_PHRASES_RAW: String = DEFAULT_PHRASES.joinToString(", ")
@@ -45,8 +62,18 @@ object NewsNoiseFilter {
      * "My husband ...", "Should I ...", "Is it fair ...", "How do I ...", "Dear ...".
      */
     private val SMART_ADVICE = Regex(
-        "^(i(?:'m|'ve|'d|'ll)?\\s|my\\s|is it fair\\b|should i\\b|should we\\b|" +
-            "can i\\b|how do i\\b|what should i\\b|dear\\s|the moneyist\\b|moneyist\\b)"
+        "^(i(?:'m|'ve|'d|'ll)?\\s|my\\s|is it fair\\b|should (?:i|we|you)\\b|" +
+            "can (?:i|you)\\b|do (?:i|you)\\b|would (?:i|you)\\b|how to\\b|" +
+            "how do i\\b|what should i\\b|what happens if\\b|is it worth\\b|" +
+            "dear\\s|the moneyist\\b|moneyist\\b)"
+    )
+
+    /** Stock-promo / listicle / lifestyle clickbait, applied to finance feeds only. */
+    private val CLICKBAIT = Regex(
+        "(\\b\\d+\\s+stocks?\\b.*\\b(?:upside|potential|under the radar|to buy)\\b|" +
+            "\\b\\d+\\s+(?:things|ways|tips|mistakes)\\b|\\bcast guide\\b|" +
+            "\\bwarm weather hotels\\b|\\bwhere you can escape\\b|" +
+            "\\btravel hiccups\\b|\\bhoroscope\\b|\\bconversation starters\\b)"
     )
 
     /** Lowercase, straight apostrophes/quotes, collapsed spaces, no leading quote marks. */
@@ -76,13 +103,21 @@ object NewsNoiseFilter {
         if (normalized.isEmpty()) return false
         val phrases = parsePhrases(settings.junkPhrasesRaw)
         if (phrases.any { normalized.contains(it) }) return true
-        if (settings.smartAdviceFilter &&
-            NewsSources.isFinanceSource(source) &&
-            SMART_ADVICE.containsMatchIn(normalized)
-        ) {
+        val finance = NewsSources.isFinanceSource(source)
+        if (settings.smartAdviceFilter && finance && SMART_ADVICE.containsMatchIn(normalized)) {
             return true
         }
-        return matchesLearned(normalized, settings.junkSignatures)
+        if (finance && CLICKBAIT.containsMatchIn(normalized)) {
+            return true
+        }
+        if (matchesLearned(normalized, settings.junkSignatures)) return true
+        // On-device ML classifier: catches paraphrased advice/lifestyle noise
+        // that no exact phrase or signature covers. Finance feeds only.
+        return finance && NewsMlClassifier.isJunk(
+            normalized,
+            settings.mlJunkExamples,
+            settings.mlGoodExamples
+        )
     }
 
     /**
@@ -90,8 +125,8 @@ object NewsNoiseFilter {
      * Only titles with at least three topic words can teach a pattern.
      */
     fun signatureFor(title: String): String? {
-        val parts = StoryMatcher.keyFor(title).split('-').filter { it.isNotBlank() }
-        return if (parts.size >= 3) parts.sorted().joinToString("-") else null
+        val words = StoryMatcher.keywords(title).take(12)
+        return if (words.size >= 3) words.sorted().joinToString("-") else null
     }
 
     /** True when [title] shares at least three topic words with a learned junk pattern. */
