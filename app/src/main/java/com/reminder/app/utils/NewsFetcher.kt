@@ -5,20 +5,9 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class NewsFeed(val name: String, val url: String)
-
 data class FetchedHeadline(val source: String, val item: FeedItem)
 
 data class FetchOutcome(val headlines: List<FetchedHeadline>, val errors: List<String>)
-
-/** Public feeds that need no key and return plain RSS. */
-object NewsSources {
-    val feeds = listOf(
-        NewsFeed("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
-        NewsFeed("NPR News", "https://feeds.npr.org/1001/rss.xml"),
-        NewsFeed("Hacker News", "https://hnrss.org/frontpage")
-    )
-}
 
 object NewsFetcher {
 

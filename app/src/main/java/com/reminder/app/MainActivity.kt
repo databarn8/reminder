@@ -40,6 +40,7 @@ import com.reminder.app.ui.screens.EmailSettingsScreen
 import com.reminder.app.ui.screens.EmailAlertsScreen
 import com.reminder.app.ui.screens.EmailAlertStyleScreen
 import com.reminder.app.ui.screens.CapturedScreen
+import com.reminder.app.ui.screens.NewsSetupScreen
 import com.reminder.app.ui.screens.InputScreen
 import com.reminder.app.ui.screens.ReminderListScreen
 import com.reminder.app.ui.screens.AlertSettingsScreenFixed
@@ -298,7 +299,7 @@ class MainActivity : ComponentActivity() {
                         NewsRepository(NewsDatabase.getDatabase(this).newsDao())
                     }
                     val newsViewModel: NewsViewModel = viewModel(
-                        factory = NewsViewModelFactory(newsRepository)
+                        factory = NewsViewModelFactory(newsRepository, applicationContext)
                     )
                     val todoViewModel: TodoViewModel = viewModel(
                         factory = TodoViewModelFactory(
@@ -449,6 +450,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel = newsViewModel,
                                 onBack = { navController.popBackStack() },
                                 onOpenCalendar = { navController.navigate("calendar") },
+                                onOpenSetup = { navController.navigate("news_setup") },
                                 onAddReminder = { item ->
                                     // A reminder for a headline is a follow-up task, not a
                                     // replay of the publication time: next hour, or 9am
@@ -475,6 +477,13 @@ class MainActivity : ComponentActivity() {
                                     )
                                     navController.navigate("input_screen")
                                 }
+                            )
+                        }
+
+                        composable("news_setup") {
+                            NewsSetupScreen(
+                                onBack = { navController.popBackStack() },
+                                onHomeClick = { navController.popBackStack("reminder_list", false) }
                             )
                         }
                         

@@ -25,15 +25,21 @@ A complete Android reminder app with voice input, local storage, and notificatio
 A second, deliberately separate surface for headlines, so the list can be
 organised later without opening a browser.
 
-- **Feeds**: BBC World, NPR News and Hacker News (plain RSS, no key).
-  `NewsFetcher` + `RssParser` (DOM, so the parser runs in JVM tests) and a
-  60-day prune.
+- **Feeds and News setup**: 17 public RSS feeds grouped into kinds — World &
+  top stories, UK, Business, Technology, Science & health, Sports,
+  Entertainment & arts. Open **📰 News → ⚙ News setup** to check the kinds you
+  want, set optional **Words to keep** (comma-separated words that must appear
+  in the title or summary), or reset to defaults (BBC World, NPR News, Hacker
+  News). Choices save immediately; returning to News refreshes automatically.
+  Unchecked kinds are hidden, while followed stories stay visible.
+- **Search saved news**: the magnifier in the News top bar opens a text search
+  over every saved headline's title, summary and source (all words must match).
+  Cancel closes it; zero-match states explain what is filtered.
 - **Offline by design**: titles, summaries, source and dates live in a Room
   table; the list, the detail sheet and the day grouping work with no
-  connection. Only "Open original" needs one.
-- **Same calendar**: the main reminder screen shows a **News** card with the
-  unread count. News groups by day, and the month calendar marks days that have
-  headlines with a small blue dot and count.
+  connection. Only "Open original" needs one. The News icon lives in the home
+  top bar; the month calendar still marks days with headlines using a small
+  blue dot and count.
 - **Capture as a reminder**: the + on a row opens the reminder editor
   pre-filled with the headline, source, article date and link. The reminder is
   scheduled for the next hour (or 9 am tomorrow when it is already late) — the

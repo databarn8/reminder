@@ -24,10 +24,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +40,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,15 +54,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reminder.app.data.NewsItem
+import com.reminder.app.utils.NewsFilterRules
 import com.reminder.app.viewmodel.NewsViewModel
+import kotlinx.coroutines.delay
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private enum class NewsFilter { ALL, FOLLOWING }
@@ -68,29 +80,46 @@ fun NewsScreen(
     viewModel: NewsViewModel,
     onBack: () -> Unit,
     onAddReminder: (NewsItem) -> Unit,
-    onOpenCalendar: () -> Unit
+    onOpenCalendar: () -> Unit,
+    onOpenSetup: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val items by viewModel.items.collectAsState()
+    val settings = viewModel.settings
+    val searchFocus = remember { FocusRequester() }
     var filter by remember { mutableStateOf(NewsFilter.ALL) }
     var selectedId by remember { mutableStateOf<Int?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
 
-    val shown = remember(items, filter) {
-        when (filter) {
-            NewsFilter.ALL -> items
-            NewsFilter.FOLLOWING -> items.filter { it.followed }
+    val setupVisible = remember(items, settings) {
+        NewsFilterRules.visibleItems(items, settings)
+    }
+    val shown = remember(setupVisible, filter, query) {
+        setupVisible.filter { item ->
+            (filter == NewsFilter.ALL || item.followed) &&
+                NewsFilterRules.matchesSearch(item, query)
         }
     }
     val grouped = remember(shown) {
         shown.groupBy { it.publishedDate }.toList().sortedByDescending { it.first }
     }
     val unread = items.count { !it.read }
+    val hiddenBySetup = items.size - setupVisible.size
 
-    // First visit: fill the offline library automatically. No key or setup is
-    // needed because the feeds are public RSS.
+    // First visit: fill the offline library automatically. On return from News
+    // setup: reload the chosen kinds/words and refresh when they changed.
     LaunchedEffect(Unit) {
-        if (items.isEmpty() && !viewModel.refreshing) {
+        val changed = viewModel.syncSettings()
+        if ((items.isEmpty() || changed) && !viewModel.refreshing) {
             viewModel.refresh()
+        }
+    }
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            delay(120)
+            runCatching { searchFocus.requestFocus() }
         }
     }
 
@@ -101,9 +130,14 @@ fun NewsScreen(
                     Column {
                         Text("News", fontWeight = FontWeight.Bold)
                         Text(
-                            "${items.size} saved · $unread unread",
+                            if (query.isNotBlank()) {
+                                "${shown.size} match" + if (shown.size == 1) "" else "es"
+                            } else {
+                                "$unread unread"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                 },
@@ -113,10 +147,43 @@ fun NewsScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenCalendar) {
+                    IconButton(
+                        onClick = {
+                            if (searchOpen) {
+                                searchOpen = false
+                                query = ""
+                                focusManager.clearFocus()
+                            } else {
+                                searchOpen = true
+                            }
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            if (searchOpen) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = if (searchOpen) "Close news search" else "Search news text"
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenSetup,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = "News setup — what kind of news"
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenCalendar,
+                        modifier = Modifier.size(40.dp)
+                    ) {
                         Icon(Icons.Default.DateRange, contentDescription = "Calendar")
                     }
-                    IconButton(onClick = { viewModel.refresh() }, enabled = !viewModel.refreshing) {
+                    IconButton(
+                        onClick = { viewModel.refresh() },
+                        enabled = !viewModel.refreshing,
+                        modifier = Modifier.size(40.dp)
+                    ) {
                         if (viewModel.refreshing) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         } else {
@@ -128,6 +195,53 @@ fun NewsScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (searchOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(searchFocus),
+                        placeholder = {
+                            Text(
+                                "Search news text: title, summary, source",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        },
+                        singleLine = true,
+                        leadingIcon = {
+                            Icon(Icons.Default.Search, contentDescription = null)
+                        },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { query = "" },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        textStyle = MaterialTheme.typography.bodyMedium
+                    )
+                    TextButton(
+                        onClick = {
+                            query = ""
+                            searchOpen = false
+                            focusManager.clearFocus()
+                        }
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            }
+
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -153,46 +267,100 @@ fun NewsScreen(
                 )
             }
             Text(
-                text = if (viewModel.lastRefresh > 0) {
-                    "Offline copy · refreshed " + java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-                } else {
-                    "Offline copy · stored on this phone"
+                text = buildString {
+                    append("Offline copy · ${items.size} saved")
+                    if (viewModel.lastRefresh > 0) {
+                        val time = Instant.ofEpochMilli(viewModel.lastRefresh)
+                            .atZone(ZoneId.systemDefault()).toLocalTime()
+                            .format(DateTimeFormatter.ofPattern("HH:mm"))
+                        append(" · refreshed $time")
+                    }
+                    if (!settings.isDefault) append(" · custom setup")
+                    if (hiddenBySetup > 0) append(" · $hiddenBySetup hidden")
                 },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (items.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No headlines yet", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Fetching BBC World, NPR News and Hacker News now…\n" +
-                                    "They stay readable without a connection.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            when {
+                settings.feeds.isEmpty() -> {
+                    EmptyNewsState(
+                        title = "No news kinds chosen",
+                        detail = "Open News setup and pick the kinds of news you want.",
+                        actionLabel = "Open News setup",
+                        onAction = onOpenSetup
+                    )
                 }
-            } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    grouped.forEach { (date, dayItems) ->
-                        item(key = "day-$date") { DayHeader(date) }
-                        items(dayItems, key = { it.id }) { item ->
-                            NewsRow(
-                                item = item,
-                                onOpen = {
-                                    selectedId = item.id
-                                    viewModel.markRead(item)
-                                },
-                                onFollow = { viewModel.toggleFollow(item) },
-                                onRemind = { onAddReminder(item) }
+                items.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("No headlines yet", style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Fetching ${settings.feeds.joinToString(", ") { it.name }} now…\n" +
+                                        "They stay readable without a connection.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    item { Spacer(Modifier.height(16.dp)) }
+                }
+                shown.isEmpty() -> {
+                    when {
+                        query.isNotBlank() -> EmptyNewsState(
+                            title = "No saved headlines match \"$query\"",
+                            detail = "Try a shorter word, or clear the search to see all saved news.",
+                            actionLabel = "Clear search",
+                            onAction = { query = "" }
+                        )
+                        filter == NewsFilter.FOLLOWING && setupVisible.any { it.followed } -> EmptyNewsState(
+                            title = "No followed stories match",
+                            detail = "Clear the search or switch to All to see other headlines.",
+                            actionLabel = "Clear search",
+                            onAction = {
+                                query = ""
+                                if (!searchOpen) filter = NewsFilter.ALL
+                            }
+                        )
+                        filter == NewsFilter.FOLLOWING -> EmptyNewsState(
+                            title = "No followed stories yet",
+                            detail = "Tap the star on a headline to follow its story.",
+                            actionLabel = null,
+                            onAction = {}
+                        )
+                        hiddenBySetup > 0 -> EmptyNewsState(
+                            title = "No headlines match your News setup",
+                            detail = "Change the kinds or words to bring saved headlines back.",
+                            actionLabel = "Open News setup",
+                            onAction = onOpenSetup
+                        )
+                        else -> EmptyNewsState(
+                            title = "No headlines yet",
+                            detail = "Tap refresh to fetch news from your selected kinds.",
+                            actionLabel = "Refresh",
+                            onAction = { viewModel.refresh() }
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        grouped.forEach { (date, dayItems) ->
+                            item(key = "day-$date") { DayHeader(date) }
+                            items(dayItems, key = { it.id }) { item ->
+                                NewsRow(
+                                    item = item,
+                                    onOpen = {
+                                        selectedId = item.id
+                                        viewModel.markRead(item)
+                                    },
+                                    onFollow = { viewModel.toggleFollow(item) },
+                                    onRemind = { onAddReminder(item) }
+                                )
+                            }
+                        }
+                        item { Spacer(Modifier.height(16.dp)) }
+                    }
                 }
             }
         }
@@ -214,6 +382,31 @@ fun NewsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun EmptyNewsState(
+    title: String,
+    detail: String,
+    actionLabel: String?,
+    onAction: () -> Unit
+) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            if (actionLabel != null) {
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = onAction) { Text(actionLabel) }
+            }
+        }
     }
 }
 

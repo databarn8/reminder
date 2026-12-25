@@ -2,7 +2,10 @@ package com.reminder.app.repository
 
 import com.reminder.app.data.NewsDao
 import com.reminder.app.data.NewsItem
+import com.reminder.app.utils.NewsFeed
 import com.reminder.app.utils.NewsFetcher
+import com.reminder.app.utils.NewsFilterRules
+import com.reminder.app.utils.NewsSources
 import com.reminder.app.utils.StoryMatcher
 import kotlinx.coroutines.flow.Flow
 
@@ -12,9 +15,16 @@ class NewsRepository(private val dao: NewsDao) {
 
     val items: Flow<List<NewsItem>> = dao.recent()
 
-    /** Pulls every feed, keeps what is new, and files follow-ups under a followed story. */
-    suspend fun refresh(): RefreshReport {
-        val outcome = NewsFetcher.fetchAll()
+    /**
+     * Pulls the selected feeds, keeps what is new (and fits the optional
+     * keep-words), and files follow-ups under a followed story.
+     */
+    suspend fun refresh(
+        feeds: List<NewsFeed> = NewsSources.feeds,
+        keywordsRaw: String = ""
+    ): RefreshReport {
+        if (feeds.isEmpty()) return RefreshReport(0, emptyList())
+        val outcome = NewsFetcher.fetchAll(feeds)
         if (outcome.headlines.isEmpty()) return RefreshReport(0, outcome.errors)
 
         val storyKeys = dao.followedStoryKeys()
@@ -22,6 +32,9 @@ class NewsRepository(private val dao: NewsDao) {
         val fresh = outcome.headlines.mapNotNull { headline ->
             val item = headline.item
             if (item.title.isBlank() || item.link.isBlank()) return@mapNotNull null
+            if (!NewsFilterRules.matchesKeywords(item.title, item.summary, keywordsRaw)) {
+                return@mapNotNull null
+            }
             val story = storyKeys.firstOrNull { StoryMatcher.matches(it, item.title) }
             NewsItem(
                 guid = item.guid.ifBlank { item.link },
