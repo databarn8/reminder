@@ -371,7 +371,8 @@ object EmailAlertManager {
             alertLevel = "HIGH",
             repeatType = "none",
             repeatInterval = 1,
-            repeatPattern = Json.encodeToString(RepeatPattern.serializer(), repeatPattern)
+            repeatPattern = Json.encodeToString(RepeatPattern.serializer(), repeatPattern),
+            isCaptured = true
         )
         val dao = ReminderDatabase.getDatabase(app).reminderDao()
         val id = dao.insertReminder(reminder)

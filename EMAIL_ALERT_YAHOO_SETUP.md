@@ -1,6 +1,6 @@
 # Yahoo Mail → sound alert (Option 1) — phone setup note
 
-Updated: 2026-12-25 · App version: **5.2 (versionCode 43)**
+Updated: 2026-12-25 · App version: **5.4 (versionCode 45)**
 
 The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **not** log in to Yahoo or store a Yahoo password. It plays the chosen alert sound only when a new Yahoo Mail notification mentions the configured sender, and can auto-create a repeating reminder.
 
@@ -8,19 +8,31 @@ The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **
 
 When a matching Yahoo Mail notification arrives and **Auto reminder — 5 alerts, 5 min apart** is ON:
 
-- Reminder creates a task in category **`Yahoo Mail`**:
-  - Content: `New email from ohis.test@gmail.com` + subject from the notification (technical notification noise removed).
+- Reminder creates a captured email item under category **`Yahoo Mail`**:
+  - Reminder text: **`Email: <subject>`** (technical notification noise removed).
   - Total **5 alerts**, 5 minutes apart: first due **5 minutes later**, then +10, +15, +20 and +25 minutes from the email (or until STOP REPEATING / dismissed/deleted/turned off).
+- The email alert is intentionally minimal: it shows only **`Email: <subject>`** and one **DELETE** button at the end (which stops sound, cancels remaining alerts and deletes the reminder).
 - The alert uses the selected **Alert sound** (`Strong`/`ALARM` by default) and the selected **flash color / size**.
-- **Alert style options** in Reminder → Settings → Email Alerts:
-  - Colors: Yellow, Orange, Red, Green, Blue, Purple, Teal, Pink
-  - Sizes: **Tiny**, **1/3 screen**, **Full screen**
-  - **Preview alert style** button shows the chosen color/size without sound.
+- **Where to change Tiny / 1/3 / Full and color:**
+  - Home → **Captured** (photo icon) → **Flash style** (top-right), OR
+  - Home → **Settings → Email Alerts** → **Flash color & size** button.
+  - Compact **Email flash style** page: colors (Yellow, Orange, Red, Green, Blue, Purple, Teal, Pink), sizes **Tiny / 1/3 screen / Full screen**, Auto reminder switch, **Preview alert style**, **Test sound**.
 - **Default / current phone choice:** flash color **Blue**, flash size **Tiny** (fresh defaults also Blue + Tiny).
 - Turning OFF **Play sound for matching mail** or **Auto reminder** stops future alerts and cancels active Yahoo Mail reminder alarms.
 - **Stop active email reminder alarms** button cancels alarms for active `Yahoo Mail` reminders immediately.
 - `NotificationScheduler` repeat chain uses the standard reminder alarm pipeline; `STOP REPEATING` on the alert screen cancels the remaining repeats.
 
+
+## Clean reminder page + Captured page (v5.4)
+
+- Main **Reminder list** shows only ordinary reminders — News card and Picture → Reminder card are removed from it. News is the 📰 icon in the top bar; Captured is the photo icon in the top bar (top bar scrolls sideways if needed).
+- **Captured** page holds email reminders, photo/OCR reminders, and Amazon Returns:
+  - Filter chips: **All / Email / Photos / OCR / Returns**
+  - **Take photo** and **Choose image** moved here.
+  - Email cards are minimal: `Email: <subject>` + one Delete button.
+  - Photo/OCR cards are compact with Edit / Archive / Delete.
+- **Dynamic page routing:** after an immediate email/photo reminder alert is dismissed, the app opens the matching Captured category page (`Email`, `Photos/OCR`, or `Returns`); importing a photo opens its captured category page automatically; tapping a captured reminder notification opens its category page.
+- Existing captured items were migrated from older picture/OCR records; ordinary reminders (even with manually added photos) stay on the main list.
 
 ## What makes the sound
 

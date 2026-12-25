@@ -7,7 +7,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 
-@Database(entities = [Reminder::class, TodoRecord::class, TodoListRecord::class], version = 23, exportSchema = false)
+@Database(entities = [Reminder::class, TodoRecord::class, TodoListRecord::class], version = 24, exportSchema = false)
 abstract class ReminderDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
     abstract fun todoDao(): TodoDao
@@ -223,6 +223,30 @@ abstract class ReminderDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Moves auto-captured email and photo/OCR reminders off the main
+         * reminder page into the Captured page. Existing picture-first
+         * reminders are detected by their OCR/attachment markers; ordinary
+         * reminders (even ones with manually added photos) stay on the main list.
+         */
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE reminders ADD COLUMN isCaptured INTEGER NOT NULL DEFAULT 0")
+                database.execSQL(
+                    "UPDATE reminders SET category = 'Photo OCR' WHERE " +
+                        "(content LIKE '%Screenshot text:%' OR content LIKE '%Shared screenshot%' " +
+                        "OR content LIKE '%📎 File: picture_%' OR content LIKE '%📎 File: shared_%') " +
+                        "AND category NOT IN ('Amazon Returns', 'Yahoo Mail')"
+                )
+                database.execSQL(
+                    "UPDATE reminders SET isCaptured = 1 WHERE " +
+                        "category IN ('Yahoo Mail', 'Amazon Returns', 'Photo OCR') " +
+                        "OR content LIKE '%Screenshot text:%' OR content LIKE '%Shared screenshot%' " +
+                        "OR content LIKE '%📎 File: picture_%' OR content LIKE '%📎 File: shared_%'"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): ReminderDatabase {
             return INSTANCE ?: synchronized(this) {
                 // Check if we need to clear database due to schema issues
@@ -231,7 +255,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                         context.applicationContext,
                         ReminderDatabase::class.java,
                         "reminder_database"
-                    ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
+                    ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24)
                     .fallbackToDestructiveMigration() // This will recreate DB on other schema changes
                     .build()
                     INSTANCE = instance
@@ -245,7 +269,7 @@ abstract class ReminderDatabase : RoomDatabase() {
                             context.applicationContext,
                             ReminderDatabase::class.java,
                             "reminder_database"
-                        ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
+                        ).addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24)
                         .fallbackToDestructiveMigration()
                         .build()
                         INSTANCE = instance

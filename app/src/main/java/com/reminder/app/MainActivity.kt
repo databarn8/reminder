@@ -31,10 +31,15 @@ import com.reminder.app.viewmodel.TodoViewModelFactory
 import com.reminder.app.ui.screens.TodoListScreen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.reminder.app.ui.screens.CalendarScreen
 import com.reminder.app.ui.screens.ConfirmationScreen
 import com.reminder.app.ui.screens.EmailSettingsScreen
 import com.reminder.app.ui.screens.EmailAlertsScreen
+import com.reminder.app.ui.screens.EmailAlertStyleScreen
+import com.reminder.app.ui.screens.CapturedScreen
 import com.reminder.app.ui.screens.InputScreen
 import com.reminder.app.ui.screens.ReminderListScreen
 import com.reminder.app.ui.screens.AlertSettingsScreenFixed
@@ -73,6 +78,7 @@ class MainActivity : ComponentActivity() {
     var filePickerLauncher: ActivityResultLauncher<Intent>? = null
 
     private var pendingCameraFile: File? = null
+    private val pendingCapturedCategory = mutableStateOf<String?>(null)
 
     private val pickImageForReminderLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -82,7 +88,11 @@ class MainActivity : ComponentActivity() {
                 this,
                 uri,
                 ImageReminderImporter.Source.GALLERY
-            )
+            ) { result ->
+                if (result != null) {
+                    pendingCapturedCategory.value = categoryTab(result.parsed.category)
+                }
+            }
         }
     }
 
@@ -96,10 +106,26 @@ class MainActivity : ComponentActivity() {
                 this,
                 file,
                 ImageReminderImporter.Source.CAMERA
-            )
+            ) { result ->
+                if (result != null) {
+                    pendingCapturedCategory.value = categoryTab(result.parsed.category)
+                }
+            }
         } else {
             file?.delete()
         }
+    }
+
+    private fun categoryTab(category: String?): String = when (category) {
+        "Yahoo Mail" -> "EMAIL"
+        "Amazon Returns" -> "RETURNS"
+        "Photo OCR" -> "PHOTOS"
+        else -> "ALL"
+    }
+
+    private fun captureIntentExtras(intent: Intent?) {
+        val tab = intent?.getStringExtra("open_captured_category") ?: return
+        pendingCapturedCategory.value = tab
     }
     
     companion object {
@@ -249,7 +275,10 @@ class MainActivity : ComponentActivity() {
         }
         
         // Handle voice actions from Google Assistant and keyboard input, plus image shares
-        if (savedInstanceState == null) handleIntent(intent)
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+            captureIntentExtras(intent)
+        }
         
         setContent {
             ReminderAppTheme {
@@ -284,6 +313,14 @@ class MainActivity : ComponentActivity() {
                         newsItems.groupingBy { it.publishedDate }.eachCount()
                     }
                     
+                    LaunchedEffect(pendingCapturedCategory.value) {
+                        val tab = pendingCapturedCategory.value
+                        if (tab != null) {
+                            pendingCapturedCategory.value = null
+                            navController.navigate("captured?category=$tab") { launchSingleTop = true }
+                        }
+                    }
+
                     NavHost(
                         navController = navController,
                         startDestination = "reminder_list"
@@ -351,14 +388,41 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNewsClick = { navController.navigate("news") },
                                 onTodoListClick = { navController.navigate("todo_list") },
-                                onTakePhotoForReminder = { launchCameraForReminder() },
-                                onPickImageForReminder = { launchGalleryForReminder() },
+                                onCapturedClick = { navController.navigate("captured?category=ALL") },
                                 onLinkedTodoClick = { reminder ->
                                     reminder.linkedTodoId?.let { todoId ->
                                         navController.navigate("todo_list/open/$todoId")
                                     } ?: navController.navigate("todo_list")
                                 },
                                 newsUnread = newsItems.count { !it.read }
+                            )
+                        }
+
+                        composable("captured?category={category}", arguments = listOf(
+                            navArgument("category") {
+                                type = NavType.StringType
+                                defaultValue = "ALL"
+                            }
+                        )) { backStackEntry ->
+                            val initialCategory = backStackEntry.arguments?.getString("category") ?: "ALL"
+                            CapturedScreen(
+                                viewModel = viewModel,
+                                initialCategory = initialCategory,
+                                onBack = { navController.popBackStack() },
+                                onHomeClick = { navController.popBackStack("reminder_list", false) },
+                                onTakePhoto = { launchCameraForReminder() },
+                                onPickImage = { launchGalleryForReminder() },
+                                onOpenReminder = { reminder ->
+                                    navController.navigate("input_screen?reminderId=${reminder.id}")
+                                },
+                                onStyleClick = { navController.navigate("email_alert_style") }
+                            )
+                        }
+
+                        composable("email_alert_style") {
+                            EmailAlertStyleScreen(
+                                onBack = { navController.popBackStack() },
+                                onHomeClick = { navController.popBackStack("reminder_list", false) }
                             )
                         }
 
@@ -510,7 +574,8 @@ class MainActivity : ComponentActivity() {
                         composable("email_alerts") {
                             EmailAlertsScreen(
                                 onBack = { navController.popBackStack() },
-                                onHomeClick = { navController.popBackStack("reminder_list", false) }
+                                onHomeClick = { navController.popBackStack("reminder_list", false) },
+                                onOpenStyle = { navController.navigate("email_alert_style") }
                             )
                         }
                         
@@ -600,6 +665,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+        captureIntentExtras(intent)
     }
 
     private fun launchCameraForReminder() {
@@ -646,7 +712,11 @@ class MainActivity : ComponentActivity() {
                             imageUri,
                             ImageReminderImporter.Source.SHARED_IMAGE,
                             sharedText
-                        )
+                        ) { result ->
+                            if (result != null) {
+                                pendingCapturedCategory.value = categoryTab(result.parsed.category)
+                            }
+                        }
                         return
                     }
                 }

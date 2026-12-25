@@ -7,6 +7,8 @@ class ReminderRepository(
     private val reminderDao: ReminderDao
 ) {
     fun getAllReminders(): Flow<List<Reminder>> = reminderDao.getAllReminders()
+
+    fun getCapturedReminders(): Flow<List<Reminder>> = reminderDao.getCapturedReminders()
     
     suspend fun getAllRemindersOnce(): List<Reminder> = reminderDao.getAllRemindersSync()
 

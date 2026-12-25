@@ -124,11 +124,12 @@ class NotificationScheduler : BroadcastReceiver() {
         
         // Launch alarm activity for immediate alerts
         val reminder = reminderJson?.let { parseReminderFromJson(it) }
-        launchAlarmActivity(context, displayTitle, content, reminderId, reminder, repeatIndex, repeatTotal, repeatIntervalMin, alertConfigJson)
+        val capturedTab = if (reminder?.isCaptured == true) capturedTabFor(reminder.category) else null
+        launchAlarmActivity(context, displayTitle, content, reminderId, reminder, repeatIndex, repeatTotal, repeatIntervalMin, alertConfigJson, capturedTab)
         
         // Show notification only if not in meeting mode
         if (shouldShowNotification) {
-            showNotification(context, displayTitle, content, reminderId, reminder?.alertLevel, repeatIndex, repeatTotal, repeatIntervalMin, soundEnabled, alertConfigJson)
+            showNotification(context, displayTitle, content, reminderId, reminder?.alertLevel, repeatIndex, repeatTotal, repeatIntervalMin, soundEnabled, alertConfigJson, capturedTab)
         } else {
             android.util.Log.d("NotificationScheduler", "Meeting mode enabled - skipping full notification")
         }
@@ -698,7 +699,8 @@ class NotificationScheduler : BroadcastReceiver() {
             repeatTotal: Int = 0,
             repeatIntervalMinutes: Int = 0,
             soundEnabled: Boolean = true,
-            alertConfigJson: String = ""
+            alertConfigJson: String = "",
+            capturedTab: String? = null
         ) {
             createNotificationChannel(context)
             val channelId = if (soundEnabled) CHANNEL_ID else CHANNEL_ID_SILENT
@@ -713,6 +715,7 @@ class NotificationScheduler : BroadcastReceiver() {
                 putExtra("repeat_total", repeatTotal)
                 putExtra("repeat_interval_min", repeatIntervalMinutes)
                 putExtra("alert_config", alertConfigJson)
+                if (capturedTab != null) putExtra("captured_category", capturedTab)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
     
@@ -726,6 +729,10 @@ class NotificationScheduler : BroadcastReceiver() {
             // Also create regular intent for notification tap
             val regularIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                if (capturedTab != null) {
+                    putExtra("open_captured_category", capturedTab)
+                    putExtra("open_reminder_id", reminderId)
+                }
             }
     
             val pendingIntent = PendingIntent.getActivity(
@@ -824,7 +831,14 @@ class NotificationScheduler : BroadcastReceiver() {
             }
         }
 
-        private fun launchAlarmActivity(context: Context, title: String, content: String, reminderId: Int, reminder: Reminder? = null, repeatIndex: Int = 0, repeatTotal: Int = 0, repeatIntervalMinutes: Int = 0, alertConfigJson: String = "") {
+        private fun capturedTabFor(category: String?): String? = when (category) {
+            "Yahoo Mail" -> "EMAIL"
+            "Amazon Returns" -> "RETURNS"
+            "Photo OCR" -> "PHOTOS"
+            else -> null
+        }
+
+        private fun launchAlarmActivity(context: Context, title: String, content: String, reminderId: Int, reminder: Reminder? = null, repeatIndex: Int = 0, repeatTotal: Int = 0, repeatIntervalMinutes: Int = 0, alertConfigJson: String = "", capturedTab: String? = null) {
             try {
                 val intent = android.content.Intent(context, AlarmActivity::class.java).apply {
                     putExtra("alarm_title", title)
@@ -838,6 +852,7 @@ class NotificationScheduler : BroadcastReceiver() {
                     // full-screen notification intent, otherwise AlarmActivity
                     // falls back to the global alert level and "With sound" is lost.
                     putExtra("alert_config", alertConfigJson)
+                    if (capturedTab != null) putExtra("captured_category", capturedTab)
                     // Pass alert level information
                     reminder?.let {
                         putExtra("alert_level", it.alertLevel)

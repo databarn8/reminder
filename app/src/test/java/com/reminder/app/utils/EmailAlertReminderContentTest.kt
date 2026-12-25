@@ -10,7 +10,7 @@ class EmailAlertReminderContentTest {
         val raw = "1 new messages | xu100@yahoo.com | ohis.test@gmail.com : aistock: notification test 6 | androidx.core.app.NotificationCompat\$InboxStyle"
         val content = EmailAlertReminderContent.buildReminderContent(raw, "ohis.test@gmail.com")
         assertEquals(
-            "New email from ohis.test@gmail.com\naistock: notification test 6",
+            "Email: aistock: notification test 6",
             content
         )
     }
@@ -20,7 +20,7 @@ class EmailAlertReminderContentTest {
         val raw = "2 new messages | xu100@yahoo.com | ohis.test@gmail.com : aistock: test 5 | ohis.test@gmail.com : aistock: test 6 | androidx.core.app.NotificationCompat\$InboxStyle"
         val content = EmailAlertReminderContent.buildReminderContent(raw, "ohis.test@gmail.com")
         assertEquals(
-            "New email from ohis.test@gmail.com\naistock: test 5; aistock: test 6",
+            "Email: aistock: test 5; aistock: test 6",
             content
         )
     }
@@ -31,7 +31,7 @@ class EmailAlertReminderContentTest {
             "ohis.test@gmail.com : Hello from Kiro",
             "ohis.test@gmail.com"
         )
-        assertEquals("New email from ohis.test@gmail.com\nHello from Kiro", content)
+        assertEquals("Email: Hello from Kiro", content)
     }
 
     @Test
@@ -40,7 +40,7 @@ class EmailAlertReminderContentTest {
             "L Hockey : test from web | androidx.core.app.NotificationCompat\$InboxStyle",
             "ohis.test@gmail.com, L Hockey"
         )
-        assertEquals("New email from ohis.test@gmail.com\ntest from web", content)
+        assertEquals("Email: test from web", content)
     }
 
     @Test
@@ -49,6 +49,6 @@ class EmailAlertReminderContentTest {
             "xu100@yahoo.com | Your package is arriving",
             "ohis.test@gmail.com"
         )
-        assertEquals("New email from ohis.test@gmail.com\nYour package is arriving", content)
+        assertEquals("Email: Your package is arriving", content)
     }
 }

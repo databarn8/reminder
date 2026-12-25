@@ -14,7 +14,7 @@ import java.util.Locale
  */
 object ScreenshotReminderParser {
     const val CATEGORY_AMAZON_RETURNS = "Amazon Returns"
-    const val CATEGORY_DEFAULT = "Personal"
+    const val CATEGORY_DEFAULT = "Photo OCR"
 
     private const val MAX_DETAILS_CHARS = 3000
     private const val MAX_BARCODE_CHARS = 1200

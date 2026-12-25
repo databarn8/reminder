@@ -32,15 +32,14 @@ import java.util.Locale
 @Composable
 fun EmailAlertsScreen(
     onBack: () -> Unit,
-    onHomeClick: () -> Unit
+    onHomeClick: () -> Unit,
+    onOpenStyle: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(EmailAlertManager.isEnabled(context)) }
     var targetInput by remember { mutableStateOf(EmailAlertManager.targetSender(context)) }
     var soundType by remember { mutableStateOf(EmailAlertManager.soundType(context)) }
     var autoReminder by remember { mutableStateOf(EmailAlertManager.autoReminderEnabled(context)) }
-    var flashColorKey by remember { mutableStateOf(EmailAlertManager.flashColor(context)) }
-    var flashSizeKey by remember { mutableStateOf(EmailAlertManager.flashSize(context)) }
     var hasAccess by remember { mutableStateOf(EmailAlertManager.hasNotificationAccess(context)) }
     var diag by remember { mutableStateOf(EmailAlertManager.diagnostic(context)) }
 
@@ -281,64 +280,17 @@ fun EmailAlertsScreen(
                         Text("Stop active email reminder alarms")
                     }
 
-                    Text(
-                        text = "Notification color: " +
-                            (AlertAppearance.colors.firstOrNull { it.key == flashColorKey }?.label ?: flashColorKey),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    OutlinedButton(
+                        onClick = onOpenStyle,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        AlertAppearance.colors.forEach { option ->
-                            FilterChip(
-                                selected = flashColorKey == option.key,
-                                onClick = {
-                                    flashColorKey = option.key
-                                    EmailAlertManager.setFlashColor(context, option.key)
-                                },
-                                label = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .background(option.color, CircleShape)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(option.label, fontSize = 12.sp)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Flash size: " +
-                            (AlertAppearance.sizes.firstOrNull { it.key == flashSizeKey }?.label ?: flashSizeKey),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AlertAppearance.sizes.forEach { option ->
-                            FilterChip(
-                                selected = flashSizeKey == option.key,
-                                onClick = {
-                                    flashSizeKey = option.key
-                                    EmailAlertManager.setFlashSize(context, option.key)
-                                },
-                                label = { Text(option.label, fontSize = 12.sp) }
-                            )
-                        }
-                    }
-                    OutlinedButton(onClick = { EmailAlertManager.previewAlertStyle(context) }) {
-                        Text("Preview alert style")
+                        val colorLabel = AlertAppearance.colors
+                            .firstOrNull { it.key == EmailAlertManager.flashColor(context) }?.label
+                            ?: EmailAlertManager.flashColor(context)
+                        val sizeLabel = AlertAppearance.sizes
+                            .firstOrNull { it.key == EmailAlertManager.flashSize(context) }?.label
+                            ?: EmailAlertManager.flashSize(context)
+                        Text("Flash color & size: $colorLabel · $sizeLabel  →")
                     }
 
                     Row(

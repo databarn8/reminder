@@ -31,6 +31,9 @@ class ReminderViewModel(
     private val _reminders = MutableStateFlow<List<Reminder>>(emptyList())
     val reminders: StateFlow<List<Reminder>> = _reminders.asStateFlow()
 
+    private val _capturedReminders = MutableStateFlow<List<Reminder>>(emptyList())
+    val capturedReminders: StateFlow<List<Reminder>> = _capturedReminders.asStateFlow()
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -39,8 +42,21 @@ class ReminderViewModel(
 
     init {
         loadReminders()
+        loadCapturedReminders()
         // Schedule alarms for existing reminders once
         scheduleAllRemindersOnce()
+    }
+
+    private fun loadCapturedReminders() {
+        viewModelScope.launch {
+            repository.getCapturedReminders()
+                .catch { error ->
+                    android.util.Log.e("ReminderViewModel", "Captured list failed to load", error)
+                }
+                .collect { list ->
+                    _capturedReminders.value = list
+                }
+        }
     }
 
     // ---------------------------------------------------------- editor drafts

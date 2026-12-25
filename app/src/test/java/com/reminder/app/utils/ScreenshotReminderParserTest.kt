@@ -65,7 +65,7 @@ class ScreenshotReminderParserTest {
         )
 
         assertFalse(parsed.isAmazonReturn)
-        assertEquals("Personal", parsed.category)
+        assertEquals("Photo OCR", parsed.category)
         assertEquals("Buy milk tomorrow at 5pm", parsed.title)
         assertEquals(LocalDateTime.of(2026, 12, 25, 17, 0), parsed.dueDateTime)
         assertTrue(parsed.content.contains("Bring coupons"))
@@ -97,7 +97,7 @@ class ScreenshotReminderParserTest {
         )
 
         assertEquals("Shared screenshot", parsed.title)
-        assertEquals("Personal", parsed.category)
+        assertEquals("Photo OCR", parsed.category)
         assertEquals(now.plusMinutes(15), parsed.dueDateTime)
         assertTrue(parsed.content.contains("No readable text found"))
     }

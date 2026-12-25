@@ -5,8 +5,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ReminderDao {
-    @Query("SELECT * FROM reminders WHERE isCompleted = 0 AND isArchived = 0 AND isDeleted = 0 AND linkedTodoId IS NULL ORDER BY createdAt DESC")
+    @Query("SELECT * FROM reminders WHERE isCompleted = 0 AND isArchived = 0 AND isDeleted = 0 AND linkedTodoId IS NULL AND isCaptured = 0 ORDER BY createdAt DESC")
     fun getAllReminders(): Flow<List<Reminder>>
+
+    @Query("SELECT * FROM reminders WHERE isCaptured = 1 AND isCompleted = 0 AND isArchived = 0 AND isDeleted = 0 ORDER BY createdAt DESC")
+    fun getCapturedReminders(): Flow<List<Reminder>>
 
     @Query("SELECT * FROM reminders WHERE linkedTodoId IS NOT NULL")
     suspend fun getLinkedTodoReminders(): List<Reminder>

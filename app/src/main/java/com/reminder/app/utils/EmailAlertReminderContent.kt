@@ -52,9 +52,24 @@ object EmailAlertReminderContent {
         val detail = when {
             subjects.isNotEmpty() -> subjects.joinToString("; ")
             fallback.isNotBlank() -> fallback
-            else -> "New Yahoo Mail message"
+            else -> "Yahoo Mail message"
         }
-        val sender = if (target.isBlank()) "Yahoo Mail" else target
-        return "New email from $sender\n$detail"
+        val subject = detail.removePrefix("Email:").trim()
+        return "Email: $subject"
+    }
+
+    /** Normalizes both new "Email: subject" and older "New email from ...\\nsubject" rows. */
+    fun displayEmailMessage(rawContent: String): String {
+        val lines = rawContent
+            .replace('\u00A0', ' ')
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val first = lines.firstOrNull() ?: return "Email:"
+        if (first.startsWith("Email:", ignoreCase = true)) return first
+        if (first.startsWith("New email from ", ignoreCase = true) && lines.size > 1) {
+            return "Email: ${lines[1]}"
+        }
+        return "Email: $first"
     }
 }

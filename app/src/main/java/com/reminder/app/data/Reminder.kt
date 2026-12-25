@@ -1,5 +1,6 @@
 package com.reminder.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.Ignore
@@ -34,7 +35,8 @@ data class Reminder(
     val completedDate: Long? = null,       // When the task was marked as completed
     val completionNotes: String? = null,  // Optional notes about completion
     val todoItems: String? = null,         // Legacy checklist JSON (migrated to todo_items)
-    val linkedTodoId: String? = null       // Link to the todo_items row that created this reminder
+    val linkedTodoId: String? = null,      // Link to the todo_items row that created this reminder
+    @ColumnInfo(defaultValue = "0") val isCaptured: Boolean = false // Email / photo-OCR item: shown on Captured page, not main list
 ) {
     fun getTriggerPointsList(): List<TriggerPoint> {
         return try {

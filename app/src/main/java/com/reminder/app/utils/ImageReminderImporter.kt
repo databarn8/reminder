@@ -202,7 +202,8 @@ object ImageReminderImporter {
             isProcessed = true,
             alertLevel = "LOW",
             repeatType = "none",
-            repeatInterval = 1
+            repeatInterval = 1,
+            isCaptured = true
         )
 
         val dao = ReminderDatabase.getDatabase(context).reminderDao()

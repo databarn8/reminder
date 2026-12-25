@@ -2,6 +2,7 @@ package com.reminder.app.ui.screens
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -41,9 +42,14 @@ import com.reminder.app.data.SoundType
 import com.reminder.app.utils.ScreenFlashManager
 import com.reminder.app.utils.ScreenFlashOverlay
 import com.reminder.app.utils.AlertAppearance
+import com.reminder.app.utils.EmailAlertReminderContent
 import com.reminder.app.utils.ReminderSounds
 import com.reminder.app.data.Reminder
+import com.reminder.app.data.ReminderDatabase
 import com.reminder.app.utils.NotificationScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.reminder.app.utils.MeetingModeManager
 import com.reminder.app.utils.AttachmentLocation
 import com.reminder.app.utils.MapLauncher
@@ -59,6 +65,7 @@ class AlarmActivity : ComponentActivity() {
     
     private var mediaPlayer: MediaPlayer? = null
     private var handler: Handler? = null
+    private var capturedTab: String? = null
     private var isAlarmDismissed = false
     private var alarmCount = 0
     private val maxAlarms = 5
@@ -167,6 +174,8 @@ class AlarmActivity : ComponentActivity() {
         val repeatIndex = intent.getIntExtra("repeat_index", 0)
         val repeatTotal = intent.getIntExtra("repeat_total", 0)
         val repeatIntervalMin = intent.getIntExtra("repeat_interval_min", 0)
+        capturedTab = intent.getStringExtra("captured_category")
+            ?: if (content.startsWith("Email:") || content.startsWith("New email from ")) "EMAIL" else null
         
         // Check if this is a test sound stop request
         val isTestSoundStop = intent.getBooleanExtra("TEST_SOUND_STOP", false)
@@ -208,7 +217,10 @@ class AlarmActivity : ComponentActivity() {
                         content = content,
                         alertLevel = alertLevel,
                         alertConfig = alertConfig,
-                        onDismiss = { dismissAlarm() },
+                        onDismiss = {
+                            if (capturedTab == "EMAIL") deleteEmailReminderAndDismiss(reminderId)
+                            else dismissAlarm()
+                        },
                         onStopSound = {
                             if (isTestSoundStop) {
                                 android.util.Log.d("AlarmActivity", "=== TEST STOP SOUND TRIGGERED FROM UI ===")
@@ -223,7 +235,8 @@ class AlarmActivity : ComponentActivity() {
                         onStopRepeating = { stopRepeatingAlerts(reminderId, repeatIndex) },
                         alertBackgroundColor = alertBackgroundColor,
                         flashColor = alertFlashColor,
-                        flashSize = alertFlashSize
+                        flashSize = alertFlashSize,
+                        simpleEmail = capturedTab == "EMAIL"
                     )
                     // Draw the flash over the alarm screen too; previously it only
                     // lived in MainActivity and relied on the overlay permission.
@@ -521,6 +534,25 @@ class AlarmActivity : ComponentActivity() {
         android.util.Log.d("AlarmActivity", "Final state - mediaPlayer: ${mediaPlayer != null}, ringtone: ${currentRingtone != null}")
     }
     
+    private fun deleteEmailReminderAndDismiss(reminderId: Int) {
+        if (reminderId >= 0) {
+            try {
+                NotificationScheduler.cancelReminder(applicationContext, reminderId)
+            } catch (e: Exception) {
+                android.util.Log.e("AlarmActivity", "Could not cancel email reminder alarms: ${e.message}")
+            }
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    ReminderDatabase.getDatabase(applicationContext).reminderDao()
+                        .deleteReminderById(reminderId)
+                } catch (e: Exception) {
+                    android.util.Log.e("AlarmActivity", "Could not delete email reminder: ${e.message}")
+                }
+            }
+        }
+        dismissAlarm()
+    }
+
     private fun dismissAlarm() {
         isAlarmDismissed = true
         shouldStopSound = true
@@ -531,6 +563,20 @@ class AlarmActivity : ComponentActivity() {
         
         // Stop sound using the same method as stopAlarmSoundOnly
         stopAlarmSoundOnly()
+        
+        // Captured (email/photo) reminders open their category page after handling
+        val tab = capturedTab
+        if (!tab.isNullOrBlank()) {
+            try {
+                val openIntent = Intent(this, com.reminder.app.MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    putExtra("open_captured_category", tab)
+                }
+                startActivity(openIntent)
+            } catch (e: Exception) {
+                android.util.Log.e("AlarmActivity", "Could not open captured page: ${e.message}")
+            }
+        }
         
         // Finish activity
         finish()
@@ -581,7 +627,8 @@ fun AlarmScreen(
     onStopRepeating: () -> Unit = {},
     alertBackgroundColor: Color = Color(0xFFFFA500),
     flashColor: Color = Color(0xFFFFFF00),
-    flashSize: String = AlertAppearance.SIZE_FULL
+    flashSize: String = AlertAppearance.SIZE_FULL,
+    simpleEmail: Boolean = false
 ) {
     val context = LocalContext.current
     var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -616,6 +663,16 @@ fun AlarmScreen(
     
     val backgroundColor = alertBackgroundColor
     val normalizedFlashSize = AlertAppearance.normalizeSize(flashSize)
+    if (simpleEmail) {
+        SimpleEmailAlert(
+            content = content,
+            color = flashColor,
+            fullColor = backgroundColor,
+            sizeKey = normalizedFlashSize,
+            onDelete = onDismiss
+        )
+        return
+    }
     if (normalizedFlashSize != AlertAppearance.SIZE_FULL) {
         CompactAlarmAlert(
             title = title,
@@ -913,8 +970,8 @@ private fun CompactAlarmAlert(
                 .then(
                     if (tiny) {
                         Modifier
-                            .padding(top = 46.dp, start = 14.dp, end = 14.dp)
-                            .widthIn(max = 350.dp)
+                            .padding(top = 36.dp, start = 14.dp, end = 14.dp)
+                            .widthIn(max = 240.dp)
                             .fillMaxWidth()
                     } else {
                         Modifier
@@ -924,11 +981,11 @@ private fun CompactAlarmAlert(
                     }
                 )
                 .background(color, shape)
-                .padding(if (tiny) 10.dp else 14.dp)
+                .padding(if (tiny) 8.dp else 14.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(if (tiny) 2.dp else 6.dp)
+                verticalArrangement = Arrangement.spacedBy(if (tiny) 1.dp else 6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -938,7 +995,7 @@ private fun CompactAlarmAlert(
                     Text(
                         text = "⏰ $timeString",
                         color = onColor,
-                        fontSize = if (tiny) 10.sp else 12.sp,
+                        fontSize = if (tiny) 8.sp else 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
@@ -947,7 +1004,7 @@ private fun CompactAlarmAlert(
                             text = if (repeatEndless) "every ${repeatIntervalMinutes}m"
                             else "alert ${repeatIndex + 1}/$repeatTotal",
                             color = onColor.copy(alpha = 0.85f),
-                            fontSize = if (tiny) 9.sp else 11.sp,
+                            fontSize = if (tiny) 8.sp else 11.sp,
                             maxLines = 1
                         )
                     }
@@ -955,28 +1012,28 @@ private fun CompactAlarmAlert(
                 Text(
                     text = title,
                     color = onColor,
-                    fontSize = if (tiny) 14.sp else 18.sp,
+                    fontSize = if (tiny) 12.sp else 18.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = if (tiny) 1 else 2,
-                    lineHeight = if (tiny) 17.sp else 22.sp
+                    lineHeight = if (tiny) 14.sp else 22.sp
                 )
                 Text(
                     text = content,
                     color = onColor.copy(alpha = 0.9f),
-                    fontSize = if (tiny) 11.sp else 13.sp,
+                    fontSize = if (tiny) 9.sp else 13.sp,
                     maxLines = if (tiny) 1 else 4,
-                    lineHeight = if (tiny) 14.sp else 17.sp
+                    lineHeight = if (tiny) 11.sp else 17.sp
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (tiny) 4.dp else 8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (tiny) 3.dp else 8.dp)
                 ) {
                     Button(
                         onClick = onStopSound,
                         enabled = !soundStopped,
-                        modifier = Modifier.height(if (tiny) 30.dp else 38.dp),
-                        contentPadding = PaddingValues(horizontal = if (tiny) 6.dp else 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(if (tiny) 26.dp else 38.dp),
+                        contentPadding = PaddingValues(horizontal = if (tiny) 4.dp else 10.dp, vertical = 0.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.Black.copy(alpha = 0.30f),
                             contentColor = onColor,
@@ -986,15 +1043,15 @@ private fun CompactAlarmAlert(
                     ) {
                         Text(
                             text = if (soundStopped) "✓ STOPPED" else "STOP SOUND",
-                            fontSize = if (tiny) 9.sp else 11.sp,
+                            fontSize = if (tiny) 7.sp else 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                     }
                     Button(
                         onClick = onDismiss,
-                        modifier = Modifier.height(if (tiny) 30.dp else 38.dp),
-                        contentPadding = PaddingValues(horizontal = if (tiny) 7.dp else 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(if (tiny) 26.dp else 38.dp),
+                        contentPadding = PaddingValues(horizontal = if (tiny) 4.dp else 10.dp, vertical = 0.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.Black.copy(alpha = 0.30f),
                             contentColor = onColor
@@ -1002,7 +1059,7 @@ private fun CompactAlarmAlert(
                     ) {
                         Text(
                             text = "DISMISS",
-                            fontSize = if (tiny) 9.sp else 11.sp,
+                            fontSize = if (tiny) 7.sp else 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -1010,17 +1067,138 @@ private fun CompactAlarmAlert(
                     if (hasRepeat) {
                         TextButton(
                             onClick = onStopRepeatingClick,
-                            modifier = Modifier.height(if (tiny) 30.dp else 38.dp),
-                            contentPadding = PaddingValues(horizontal = if (tiny) 5.dp else 8.dp, vertical = 0.dp)
+                            modifier = Modifier.height(if (tiny) 26.dp else 38.dp),
+                            contentPadding = PaddingValues(horizontal = if (tiny) 2.dp else 8.dp, vertical = 0.dp)
                         ) {
                             Text(
                                 text = "STOP REPEAT",
-                                fontSize = if (tiny) 8.sp else 10.sp,
+                                fontSize = if (tiny) 6.sp else 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = onColor,
                                 maxLines = 1
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Minimal email alert: just "Email: <subject>" and one DELETE button.
+ * No level, timestamps, stop-sound, repeat counters or other setup chrome.
+ */
+@Composable
+private fun SimpleEmailAlert(
+    content: String,
+    color: Color,
+    fullColor: Color,
+    sizeKey: String,
+    onDelete: () -> Unit
+) {
+    val normalized = AlertAppearance.normalizeSize(sizeKey)
+    val tiny = normalized == AlertAppearance.SIZE_TINY
+    val oneThird = normalized == AlertAppearance.SIZE_ONE_THIRD
+    val panelColor = if (normalized == AlertAppearance.SIZE_FULL) fullColor else color
+    val onColor = AlertAppearance.contrastColor(panelColor)
+    val shape = RoundedCornerShape(if (tiny) 14.dp else 18.dp)
+    val message = remember(content) {
+        EmailAlertReminderContent.displayEmailMessage(content)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                if (normalized == AlertAppearance.SIZE_FULL) panelColor
+                else Color.Black.copy(alpha = if (tiny) 0.06f else 0.25f)
+            ),
+        contentAlignment = when {
+            normalized == AlertAppearance.SIZE_FULL -> Alignment.Center
+            tiny -> Alignment.TopCenter
+            else -> Alignment.Center
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .then(
+                    when {
+                        normalized == AlertAppearance.SIZE_FULL -> Modifier.fillMaxSize()
+                        tiny -> Modifier
+                            .padding(top = 36.dp, start = 14.dp, end = 14.dp)
+                            .widthIn(max = 240.dp)
+                            .fillMaxWidth()
+                        else -> Modifier
+                            .padding(horizontal = 8.dp)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.34f)
+                    }
+                )
+                .background(panelColor, shape)
+                .padding(
+                    when {
+                        normalized == AlertAppearance.SIZE_FULL -> 24.dp
+                        tiny -> 8.dp
+                        else -> 14.dp
+                    }
+                )
+        ) {
+            if (normalized == AlertAppearance.SIZE_FULL) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = message,
+                        color = onColor,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Button(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Black.copy(alpha = 0.30f),
+                            contentColor = onColor
+                        )
+                    ) {
+                        Text("DELETE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(if (tiny) 4.dp else 10.dp)
+                ) {
+                    Text(
+                        text = message,
+                        color = onColor,
+                        fontSize = if (tiny) 12.sp else 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = if (tiny) 3 else 4
+                    )
+                    Button(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (tiny) 28.dp else 38.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Black.copy(alpha = 0.30f),
+                            contentColor = onColor
+                        )
+                    ) {
+                        Text(
+                            "DELETE",
+                            fontSize = if (tiny) 9.sp else 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

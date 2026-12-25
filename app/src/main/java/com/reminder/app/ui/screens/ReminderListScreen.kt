@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -54,6 +56,18 @@ import android.view.WindowInsetsController
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 
+@Composable
+private fun CompactTopIcon(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
 // Fresh Button Implementation - Simple flash with vibration and system beep
 fun performSafeFreshFlash(context: Context) {
     try {
@@ -101,8 +115,7 @@ fun ReminderListScreen(
     onGpsTownClick: () -> Unit = {},
     onNewsClick: () -> Unit = {},
     onTodoListClick: () -> Unit = {},
-    onTakePhotoForReminder: () -> Unit = {},
-    onPickImageForReminder: () -> Unit = {},
+    onCapturedClick: () -> Unit = {},
     onLinkedTodoClick: (Reminder) -> Unit = { onTodoListClick() },
     newsUnread: Int = 0
 ) {
@@ -135,64 +148,78 @@ fun ReminderListScreen(
                     // No home button on home page - it doesn't do anything
                 },
                 actions = {
-                    // Gear icon for general settings - first position
-                    IconButton(onClick = onSettingsClick) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(onClick = onAlertSettingsClick) {
-                        Icon(
-                            imageVector = Icons.Default.Notifications,
-                            contentDescription = "Alert Settings"
-                        )
-                    }
-                    // To-do list
-                    IconButton(onClick = onTodoListClick) {
-                        Icon(
-                            imageVector = Icons.Default.List,
-                            contentDescription = "To-do list",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    // Task Completion button
-                    IconButton(onClick = onTaskCompletionClick) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Task Completion",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    // Archive/Restore button
-                    IconButton(onClick = onArchiveRestoreClick) {
-                        Icon(
-                            imageVector = Icons.Default.Archive,
-                            contentDescription = "Archive/Restore",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    // Email settings removed - already accessible via main settings
-                    IconButton(onClick = onCalendarClick) {
-                        Icon(
-                            imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = "Calendar"
-                        )
-                    }
-                    IconButton(onClick = onBackupSettingsClick) {
-                        Icon(
-                            imageVector = Icons.Default.CloudUpload,
-                            contentDescription = "Backup Settings"
-                        )
-                    }
-                    // GPS Town button
-                    IconButton(onClick = onGpsTownClick) {
-                        Icon(
-                            imageVector = Icons.Default.LocationOn,
-                            contentDescription = "GPS Town",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        // News icon (compact; not a card on the reminder page)
+                        CompactTopIcon(onClick = onNewsClick) {
+                            Text("📰", fontSize = 18.sp)
+                        }
+                        // Captured page: email reminders + photo/OCR items
+                        CompactTopIcon(onClick = onCapturedClick) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoLibrary,
+                                contentDescription = "Captured (email & photo OCR)",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        // Gear icon for general settings - first position
+                        CompactTopIcon(onClick = onSettingsClick) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        CompactTopIcon(onClick = onAlertSettingsClick) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = "Alert Settings"
+                            )
+                        }
+                        // To-do list
+                        CompactTopIcon(onClick = onTodoListClick) {
+                            Icon(
+                                imageVector = Icons.Default.List,
+                                contentDescription = "To-do list",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        // Task Completion button
+                        CompactTopIcon(onClick = onTaskCompletionClick) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Task Completion",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        // Archive/Restore button
+                        CompactTopIcon(onClick = onArchiveRestoreClick) {
+                            Icon(
+                                imageVector = Icons.Default.Archive,
+                                contentDescription = "Archive/Restore",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        // Email settings removed - already accessible via main settings
+                        CompactTopIcon(onClick = onCalendarClick) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = "Calendar"
+                            )
+                        }
+                        CompactTopIcon(onClick = onBackupSettingsClick) {
+                            Icon(
+                                imageVector = Icons.Default.CloudUpload,
+                                contentDescription = "Backup Settings"
+                            )
+                        }
+                        // GPS Town button
+                        CompactTopIcon(onClick = onGpsTownClick) {
+                            Icon(
+                                imageVector = Icons.Default.LocationOn,
+                                contentDescription = "GPS Town",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             )
@@ -267,128 +294,6 @@ fun ReminderListScreen(
                 ),
                 singleLine = true
             )
-
-            // News: the offline headline library shares this calendar.
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
-                    .clickable(onClick = onNewsClick),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("📰")
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 10.dp)
-                    ) {
-                        Text(
-                            "News",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            if (newsUnread > 0) "$newsUnread unread · saved offline"
-                            else "Saved headlines, readable offline",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                    if (newsUnread > 0) {
-                        Text(
-                            "$newsUnread",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Icon(
-                        Icons.Default.KeyboardArrowRight,
-                        contentDescription = "Open news"
-                    )
-                }
-            }
-
-            // Picture -> Reminder: image arrives first, reminder is created from it.
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.PhotoCamera,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 8.dp)
-                        ) {
-                            Text(
-                                text = "Picture → Reminder",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Auto-save from a photo or screenshot (OCR + QR/barcode)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onTakePhotoForReminder,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PhotoCamera,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Take photo", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = onPickImageForReminder,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PhotoLibrary,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Choose image", fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
 
             // Error message
             errorMessage?.let { message ->
