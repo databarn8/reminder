@@ -1,9 +1,11 @@
 package com.reminder.app.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -16,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.reminder.app.utils.AlertAppearance
 import com.reminder.app.utils.EmailAlertManager
 import com.reminder.app.utils.EmailAlertMatcher
 import com.reminder.app.utils.ReminderSounds
@@ -34,6 +38,9 @@ fun EmailAlertsScreen(
     var enabled by remember { mutableStateOf(EmailAlertManager.isEnabled(context)) }
     var targetInput by remember { mutableStateOf(EmailAlertManager.targetSender(context)) }
     var soundType by remember { mutableStateOf(EmailAlertManager.soundType(context)) }
+    var autoReminder by remember { mutableStateOf(EmailAlertManager.autoReminderEnabled(context)) }
+    var flashColorKey by remember { mutableStateOf(EmailAlertManager.flashColor(context)) }
+    var flashSizeKey by remember { mutableStateOf(EmailAlertManager.flashSize(context)) }
     var hasAccess by remember { mutableStateOf(EmailAlertManager.hasNotificationAccess(context)) }
     var diag by remember { mutableStateOf(EmailAlertManager.diagnostic(context)) }
 
@@ -233,6 +240,104 @@ fun EmailAlertsScreen(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Auto reminder — repeat every 5 min",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Adds a \"Yahoo Mail\" reminder and shows it every ${EmailAlertManager.REMINDER_REPEAT_MINUTES} min until STOP REPEATING / deleted. Turning off cancels active email reminder alarms.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoReminder,
+                            onCheckedChange = {
+                                autoReminder = it
+                                EmailAlertManager.setAutoReminderEnabled(context, it)
+                                if (!it) {
+                                    Toast.makeText(
+                                        context,
+                                        "Repeating email reminders stopped",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        )
+                    }
+                    OutlinedButton(onClick = {
+                        EmailAlertManager.stopActiveEmailReminderAlarms(context)
+                        Toast.makeText(context, "Active email reminder alarms stopped", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Text("Stop active email reminder alarms")
+                    }
+
+                    Text(
+                        text = "Notification color: " +
+                            (AlertAppearance.colors.firstOrNull { it.key == flashColorKey }?.label ?: flashColorKey),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AlertAppearance.colors.forEach { option ->
+                            FilterChip(
+                                selected = flashColorKey == option.key,
+                                onClick = {
+                                    flashColorKey = option.key
+                                    EmailAlertManager.setFlashColor(context, option.key)
+                                },
+                                label = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .background(option.color, CircleShape)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(option.label, fontSize = 12.sp)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Flash size: " +
+                            (AlertAppearance.sizes.firstOrNull { it.key == flashSizeKey }?.label ?: flashSizeKey),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AlertAppearance.sizes.forEach { option ->
+                            FilterChip(
+                                selected = flashSizeKey == option.key,
+                                onClick = {
+                                    flashSizeKey = option.key
+                                    EmailAlertManager.setFlashSize(context, option.key)
+                                },
+                                label = { Text(option.label, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                    OutlinedButton(onClick = { EmailAlertManager.previewAlertStyle(context) }) {
+                        Text("Preview alert style")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(onClick = { EmailAlertManager.testSound(context) }) {
@@ -294,6 +399,20 @@ fun EmailAlertsScreen(
                             (diag.lastAlertSound?.let { " · ${ReminderSounds.label(it)}" } ?: ""),
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Text(
+                        text = "Last email reminder: " +
+                            if (diag.lastReminderId >= 0)
+                                "#${diag.lastReminderId} · ${timestamp(diag.lastReminderAt)}"
+                            else "—",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (diag.lastReminderError.isNotBlank()) {
+                        Text(
+                            text = "Reminder error: ${diag.lastReminderError}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     if (diag.skipNote.isNotBlank()) {
                         Text(
                             text = "Note: ${diag.skipNote}",

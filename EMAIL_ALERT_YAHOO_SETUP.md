@@ -1,8 +1,26 @@
 # Yahoo Mail → sound alert (Option 1) — phone setup note
 
-Updated: 2026-12-25 · App version: **4.9 (versionCode 40)** · Commit `a4b3c78`
+Updated: 2026-12-25 · App version: **5.0 (versionCode 41)**
 
-The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **not** log in to Yahoo or store a Yahoo password. It plays the chosen alert sound only when a new Yahoo Mail notification mentions the configured sender.
+The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **not** log in to Yahoo or store a Yahoo password. It plays the chosen alert sound only when a new Yahoo Mail notification mentions the configured sender, and can auto-create a repeating reminder.
+
+## Auto reminder + notification style (v5.0)
+
+When a matching Yahoo Mail notification arrives and **Auto reminder — repeat every 5 min** is ON:
+
+- Reminder creates a task in category **`Yahoo Mail`**:
+  - Content: `New email from ohis.test@gmail.com` + subject from the notification (technical notification noise removed).
+  - First alert is due **5 minutes later**, then repeats **every 5 minutes until STOP REPEATING**, dismissal/deletion/archive, or the toggle is turned off.
+- The alert uses the selected **Alert sound** (`Strong`/`ALARM` by default) and the selected **flash color / size**.
+- **Alert style options** in Reminder → Settings → Email Alerts:
+  - Colors: Yellow, Orange, Red, Green, Blue, Purple, Teal, Pink
+  - Sizes: **Tiny**, **1/3 screen**, **Full screen**
+  - **Preview alert style** button shows the chosen color/size without sound.
+- **Current phone choice:** flash color **Blue**, flash size **Tiny** (set on 2026-12-25).
+- Turning OFF **Play sound for matching mail** or **Auto reminder** stops future alerts and cancels active Yahoo Mail reminder alarms.
+- **Stop active email reminder alarms** button cancels alarms for active `Yahoo Mail` reminders immediately.
+- `NotificationScheduler` repeat chain uses the standard reminder alarm pipeline; `STOP REPEATING` on the alert screen cancels the remaining repeats.
+
 
 ## What makes the sound
 
@@ -18,8 +36,11 @@ The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **
 - **Notification access:** ON for
   `com.reminder.app/com.reminder.app.utils.YahooMailNotificationListener`
 - **Play sound for matching mail:** ON
+- **Auto reminder — repeat every 5 min:** ON
 - **Target sender:** `ohis.test@gmail.com`
 - **Sound:** `Strong`
+- **Flash color:** `Blue`
+- **Flash size:** `Tiny`
 
 ### Yahoo Mail app notification settings
 - **In-app setting:** `Just the email categories I choose`
@@ -64,4 +85,4 @@ bash /home/pinetree/AI/refactor3/kiro/notify.sh "notification test N" "message b
 
 - **Diagnostic:** Reminder → Settings → Email Alerts → **Diagnostic** (shows last Yahoo notification text, `Target matched: YES/NO`, last alert time, count, and skip reason).
 
-Last verified with `notify.sh` test 6: `Target matched: true`, alert count incremented, sound played.
+Last verified with `notify.sh` test 7: `Target matched: true`, alert count incremented, `Yahoo Mail` reminder created (`New email from ohis.test@gmail.com / aistock: notification test 7`), primary + repeat alarms scheduled at +5 min and +10 min. Test reminder was deleted after verification. Also live-verified Tiny/Blue and 1/3-screen/Green alert layouts and the in-app **Preview alert style** button.

@@ -8,12 +8,29 @@ import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import com.reminder.app.data.AlertConfig
+import com.reminder.app.data.AlertType
+import com.reminder.app.data.Reminder
+import com.reminder.app.data.ReminderDatabase
+import com.reminder.app.data.RepeatPattern
+import com.reminder.app.data.SoundConfig
 import com.reminder.app.data.SoundType
+import com.reminder.app.data.VibrationConfig
+import com.reminder.app.data.VibrationIntensity
+import com.reminder.app.data.VibrationPattern
+import com.reminder.app.ui.screens.AlarmActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Option 1 email alert: reads Yahoo Mail app notifications (no Yahoo password,
- * no mailbox login) and plays a sound when the notification mentions the
- * configured sender. All state is local to the phone.
+ * no mailbox login), plays a sound when the notification mentions the
+ * configured sender, and optionally creates a repeating reminder.
  */
 object EmailAlertManager {
     private const val PREFS = "email_alerts_prefs"
@@ -21,6 +38,9 @@ object EmailAlertManager {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_TARGET_SENDER = "target_sender"
     private const val KEY_SOUND_TYPE = "sound_type"
+    private const val KEY_AUTO_REMINDER_ENABLED = "auto_reminder_enabled"
+    private const val KEY_FLASH_COLOR = "flash_color"
+    private const val KEY_FLASH_SIZE = "flash_size"
 
     private const val KEY_LAST_YAHOO_TEXT = "last_yahoo_text"
     private const val KEY_LAST_YAHOO_AT = "last_yahoo_at"
@@ -32,11 +52,18 @@ object EmailAlertManager {
     private const val KEY_LAST_ALERT_SOUND = "last_alert_sound"
     private const val KEY_LISTENER_CONNECTED = "listener_connected"
     private const val KEY_LISTENER_AT = "listener_at"
+    private const val KEY_LAST_REMINDER_ID = "last_reminder_id"
+    private const val KEY_LAST_REMINDER_AT = "last_reminder_at"
+    private const val KEY_LAST_REMINDER_ERROR = "last_reminder_error"
 
     /** Alerts disabled or duplicate notifications are skipped inside this window. */
     private const val DUPLICATE_WINDOW_MS = 45_000L
     /** Two different matching notifications in the same instant only sound once. */
     private const val MIN_ALERT_GAP_MS = 2_500L
+
+    const val REMINDER_REPEAT_MINUTES = 5
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     data class Diagnostic(
         val listenerConnected: Boolean,
@@ -47,7 +74,10 @@ object EmailAlertManager {
         val lastAlertAt: Long,
         val alertCount: Int,
         val lastAlertSound: SoundType?,
-        val skipNote: String
+        val skipNote: String,
+        val lastReminderId: Long,
+        val lastReminderAt: Long,
+        val lastReminderError: String
     )
 
     private fun prefs(context: Context) =
@@ -58,6 +88,7 @@ object EmailAlertManager {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        if (!enabled) stopActiveEmailReminderAlarms(context)
     }
 
     fun targetSender(context: Context): String {
@@ -83,6 +114,33 @@ object EmailAlertManager {
 
     fun setSoundType(context: Context, type: SoundType) {
         prefs(context).edit().putString(KEY_SOUND_TYPE, type.name).apply()
+    }
+
+    /** Whether matched mail also creates a reminder repeating every 5 minutes. */
+    fun autoReminderEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUTO_REMINDER_ENABLED, true)
+
+    fun setAutoReminderEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_REMINDER_ENABLED, enabled).apply()
+        if (!enabled) stopActiveEmailReminderAlarms(context)
+    }
+
+    fun flashColor(context: Context): String =
+        AlertAppearance.normalizeColorKey(prefs(context).getString(KEY_FLASH_COLOR, null))
+
+    fun setFlashColor(context: Context, colorKey: String) {
+        prefs(context).edit()
+            .putString(KEY_FLASH_COLOR, AlertAppearance.normalizeColorKey(colorKey))
+            .apply()
+    }
+
+    fun flashSize(context: Context): String =
+        AlertAppearance.normalizeSize(prefs(context).getString(KEY_FLASH_SIZE, null))
+
+    fun setFlashSize(context: Context, sizeKey: String) {
+        prefs(context).edit()
+            .putString(KEY_FLASH_SIZE, AlertAppearance.normalizeSize(sizeKey))
+            .apply()
     }
 
     fun hasNotificationAccess(context: Context): Boolean {
@@ -129,19 +187,39 @@ object EmailAlertManager {
 
     /**
      * Simulate a matching Yahoo notification using the exact same matcher and
-     * sound path, without waiting for an email. Useful for the diagnostic page.
-     * Returns true when the target matched and was not blocked by settings.
+     * sound path, without waiting for an email or creating a real reminder.
      */
     fun simulateMatch(context: Context): Boolean {
         val target = targetSender(context)
-        val text = "Yahoo Mail | $target | Test email notification"
+        val text = "Yahoo Mail | $target : aistock: test email notification | androidx.core.app.NotificationCompat\$InboxStyle"
         return processYahooText(
             context = context,
             rawText = text,
             notificationKey = "manual-test-${System.currentTimeMillis()}",
             now = System.currentTimeMillis(),
-            groupSummary = false
+            groupSummary = false,
+            createReminder = false
         )
+    }
+
+    /** Preview the configured alert color/size without sound or vibration. */
+    fun previewAlertStyle(context: Context) {
+        try {
+            val config = buildAlertConfig(context, includeSound = false).copy(
+                vibration = VibrationConfig(enabled = false)
+            )
+            val intent = Intent(context, AlarmActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra("alarm_title", "Email alert style preview")
+                putExtra("alarm_content", "Color + size preview. Tap DISMISS when done.")
+                putExtra("reminder_id", -999)
+                putExtra("alert_level", "HIGH")
+                putExtra("alert_config", Json.encodeToString(AlertConfig.serializer(), config))
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            android.util.Log.e("EmailAlertManager", "Could not preview alert style: ${e.message}")
+        }
     }
 
     /** Entry point from [YahooMailNotificationListener]. */
@@ -158,20 +236,22 @@ object EmailAlertManager {
             rawText = text,
             notificationKey = sbn.key ?: "yahoo",
             now = System.currentTimeMillis(),
-            groupSummary = groupSummary
+            groupSummary = groupSummary,
+            createReminder = true
         )
     }
 
     /**
      * Shared processing path for real Yahoo notifications and the diagnostic
-     * simulation. Returns true only when a sound was actually played.
+     * simulation. Returns true when the target matched and was processed.
      */
     fun processYahooText(
         context: Context,
         rawText: String,
         notificationKey: String,
         now: Long,
-        groupSummary: Boolean = false
+        groupSummary: Boolean = false,
+        createReminder: Boolean = true
     ): Boolean {
         val text = rawText.trim()
         if (text.isBlank()) return false
@@ -213,6 +293,7 @@ object EmailAlertManager {
         }
 
         val sound = soundType(context)
+        val shouldCreateReminder = createReminder && autoReminderEnabled(context)
         p.edit()
             .putString(KEY_LAST_SIGNATURE, signature)
             .putLong(KEY_LAST_ALERT_AT, now)
@@ -222,7 +303,109 @@ object EmailAlertManager {
             .apply()
 
         playAlertSound(context, sound)
+        if (shouldCreateReminder) {
+            val app = context.applicationContext
+            scope.launch {
+                try {
+                    createEmailReminder(app, text, target, now)
+                } catch (e: Exception) {
+                    android.util.Log.e("EmailAlertManager", "Could not create email reminder: ${e.message}", e)
+                    prefs(app).edit().putString(KEY_LAST_REMINDER_ERROR, e.message ?: "unknown error").apply()
+                }
+            }
+        }
         return true
+    }
+
+    private fun buildAlertConfig(context: Context, includeSound: Boolean = true): AlertConfig {
+        return AlertConfig(
+            alertType = AlertType.NOTIFICATION_SOUND,
+            vibration = VibrationConfig(
+                enabled = includeSound,
+                pattern = VibrationPattern.DOUBLE,
+                intensity = VibrationIntensity.STRONG
+            ),
+            sound = SoundConfig(
+                enabled = includeSound,
+                type = soundType(context),
+                volume = 0.9f,
+                repeatCount = 1
+            ),
+            flashColor = flashColor(context),
+            flashSize = flashSize(context)
+        )
+    }
+
+    private suspend fun createEmailReminder(
+        context: Context,
+        rawText: String,
+        targetSender: String,
+        now: Long
+    ) {
+        val app = context.applicationContext
+        val dueMs = now + REMINDER_REPEAT_MINUTES * 60_000L
+        val zone = ZoneId.systemDefault()
+        val nowDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val dueDateTime = Instant.ofEpochMilli(dueMs).atZone(zone).toLocalDateTime()
+        val config = buildAlertConfig(app, includeSound = true)
+        val repeatPattern = RepeatPattern(
+            alertRepeatIntervalMinutes = REMINDER_REPEAT_MINUTES,
+            alertRepeatCount = 0 // endless until STOP REPEATING / delete / archive
+        )
+        val reminder = Reminder(
+            content = EmailAlertReminderContent.buildReminderContent(rawText, targetSender),
+            category = EmailAlertReminderContent.CATEGORY_EMAIL_REMINDER,
+            importance = 5,
+            reminderTime = dueMs,
+            whenDay = ReminderDateUtils.dayLabel(dueDateTime.toLocalDate(), nowDate),
+            whenTime = ReminderDateUtils.time(dueDateTime.toLocalTime()),
+            voiceInput = rawText.take(1200),
+            isProcessed = true,
+            alertConfig = Json.encodeToString(AlertConfig.serializer(), config),
+            alertLevel = "HIGH",
+            repeatType = "none",
+            repeatInterval = 1,
+            repeatPattern = Json.encodeToString(RepeatPattern.serializer(), repeatPattern)
+        )
+        val dao = ReminderDatabase.getDatabase(app).reminderDao()
+        val id = dao.insertReminder(reminder)
+        val saved = reminder.copy(id = id.toInt())
+        try {
+            NotificationScheduler.scheduleReminder(app, saved)
+        } catch (e: Exception) {
+            android.util.Log.e("EmailAlertManager", "Could not schedule email reminder: ${e.message}", e)
+        }
+        prefs(app).edit()
+            .putLong(KEY_LAST_REMINDER_ID, id)
+            .putLong(KEY_LAST_REMINDER_AT, now)
+            .remove(KEY_LAST_REMINDER_ERROR)
+            .apply()
+        android.util.Log.d(
+            "EmailAlertManager",
+            "Created email reminder $id (${saved.category}) due=${java.util.Date(dueMs)} repeat=every ${REMINDER_REPEAT_MINUTES}m"
+        )
+    }
+
+    /** Cancels repeat/primary alarms for active auto-created Yahoo Mail reminders. */
+    fun stopActiveEmailReminderAlarms(context: Context) {
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                val dao = ReminderDatabase.getDatabase(app).reminderDao()
+                val active = dao.getActiveRemindersByCategoryOnce(
+                    EmailAlertReminderContent.CATEGORY_EMAIL_REMINDER
+                )
+                active.forEach { reminder ->
+                    NotificationScheduler.cancelReminder(app, reminder.id)
+                }
+                android.util.Log.d(
+                    "EmailAlertManager",
+                    "Cancelled alarms for ${active.size} active Yahoo Mail reminder(s)"
+                )
+            } catch (e: Exception) {
+                android.util.Log.e("EmailAlertManager", "Could not stop email reminders: ${e.message}", e)
+            }
+        }
     }
 
     fun diagnostic(context: Context): Diagnostic {
@@ -238,7 +421,10 @@ object EmailAlertManager {
             lastAlertAt = p.getLong(KEY_LAST_ALERT_AT, 0L),
             alertCount = p.getInt(KEY_ALERT_COUNT, 0),
             lastAlertSound = sound,
-            skipNote = p.getString(KEY_LAST_SKIP_NOTE, "").orEmpty()
+            skipNote = p.getString(KEY_LAST_SKIP_NOTE, "").orEmpty(),
+            lastReminderId = p.getLong(KEY_LAST_REMINDER_ID, -1L),
+            lastReminderAt = p.getLong(KEY_LAST_REMINDER_AT, 0L),
+            lastReminderError = p.getString(KEY_LAST_REMINDER_ERROR, "").orEmpty()
         )
     }
 
@@ -252,6 +438,9 @@ object EmailAlertManager {
             .remove(KEY_LAST_SIGNATURE)
             .remove(KEY_LAST_SKIP_NOTE)
             .remove(KEY_LAST_ALERT_SOUND)
+            .remove(KEY_LAST_REMINDER_ID)
+            .remove(KEY_LAST_REMINDER_AT)
+            .remove(KEY_LAST_REMINDER_ERROR)
             .apply()
     }
 

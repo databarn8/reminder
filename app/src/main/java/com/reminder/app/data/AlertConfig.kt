@@ -14,7 +14,11 @@ import java.time.LocalDate
 data class AlertConfig(
     val alertType: AlertType = AlertType.NOTIFICATION_ONLY,
     val vibration: VibrationConfig = VibrationConfig(),
-    val sound: SoundConfig = SoundConfig()
+    val sound: SoundConfig = SoundConfig(),
+    /** Optional custom flash/alert color (AlertAppearance key); null = by alert level. */
+    val flashColor: String? = null,
+    /** "TINY", "ONE_THIRD" or "FULL" (null = FULL). */
+    val flashSize: String? = null
 ) {
     companion object {
         fun fromJson(json: String): AlertConfig {

@@ -99,6 +99,7 @@
             android:name=".ui.screens.AlarmActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:theme="@style/Theme.ReminderApp.Transparent"
             android:showOnLockScreen="true"
             android:turnScreenOn="true"
             android:showWhenLocked="true"

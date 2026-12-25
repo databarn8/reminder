@@ -85,16 +85,17 @@ class NotificationScheduler : BroadcastReceiver() {
         
         // Trigger screen flash if enabled
         if (enableFlash && shouldEnableFlash) {
-            val flashColor = when (triggerType) {
-                "MINUTES_BEFORE" -> android.graphics.Color.YELLOW
-                "HOURS_BEFORE" -> android.graphics.Color.BLUE
-                "DAYS_BEFORE" -> android.graphics.Color.GREEN
-                "WEEKS_BEFORE" -> android.graphics.Color.MAGENTA
-                else -> android.graphics.Color.RED
+            val configuredColor = AlertAppearance.colorForKey(alertConfig?.flashColor)
+            val flashColor = configuredColor ?: when (triggerType) {
+                "MINUTES_BEFORE" -> androidx.compose.ui.graphics.Color(android.graphics.Color.YELLOW)
+                "HOURS_BEFORE" -> androidx.compose.ui.graphics.Color(android.graphics.Color.BLUE)
+                "DAYS_BEFORE" -> androidx.compose.ui.graphics.Color(android.graphics.Color.GREEN)
+                "WEEKS_BEFORE" -> androidx.compose.ui.graphics.Color(android.graphics.Color.MAGENTA)
+                else -> androidx.compose.ui.graphics.Color(android.graphics.Color.RED)
             }
             ScreenFlashManager.triggerFlash(
                 context = context,
-                flashColor = androidx.compose.ui.graphics.Color(flashColor),
+                flashColor = flashColor,
                 flashDurationMs = 800, // Increased duration
                 flashCount = when (triggerType) {
                     "MINUTES_BEFORE" -> 4
@@ -103,8 +104,9 @@ class NotificationScheduler : BroadcastReceiver() {
                     "WEEKS_BEFORE" -> 10
                     else -> 6 // Increased counts
                 },
-                intervalMs = 150 // Reduced interval for more intense flashing
-                , playSound = false, vibrate = false // handled below with the reminder's Alert style
+                intervalMs = 150, // Reduced interval for more intense flashing
+                playSound = false, vibrate = false, // handled below with the reminder's Alert style
+                flashSize = AlertAppearance.normalizeSize(alertConfig?.flashSize)
             )
         }
         

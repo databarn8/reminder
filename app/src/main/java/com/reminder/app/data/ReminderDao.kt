@@ -16,6 +16,9 @@ interface ReminderDao {
 
     @Query("SELECT * FROM reminders WHERE category = :category AND isArchived = 0 AND isDeleted = 0 ORDER BY createdAt DESC")
     fun getRemindersByCategory(category: String): Flow<List<Reminder>>
+
+    @Query("SELECT * FROM reminders WHERE category = :category AND isCompleted = 0 AND isArchived = 0 AND isDeleted = 0 ORDER BY createdAt DESC")
+    suspend fun getActiveRemindersByCategoryOnce(category: String): List<Reminder>
     
     @Query("SELECT * FROM reminders WHERE importance >= :minImportance AND isArchived = 0 AND isDeleted = 0 ORDER BY createdAt DESC")
     fun getRemindersByImportance(minImportance: Int): Flow<List<Reminder>>

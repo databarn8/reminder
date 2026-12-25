@@ -40,6 +40,7 @@ import com.reminder.app.data.SoundConfig
 import com.reminder.app.data.SoundType
 import com.reminder.app.utils.ScreenFlashManager
 import com.reminder.app.utils.ScreenFlashOverlay
+import com.reminder.app.utils.AlertAppearance
 import com.reminder.app.utils.ReminderSounds
 import com.reminder.app.data.Reminder
 import com.reminder.app.utils.NotificationScheduler
@@ -192,6 +193,10 @@ class AlarmActivity : ComponentActivity() {
             ?.takeIf { it.isNotBlank() }
             ?.let { AlertConfig.fromJson(it) }
             ?: getAlertConfigForLevel(alertLevelConfig, alertLevel)
+        val configuredAlertColor = AlertAppearance.colorForKey(alertConfig.flashColor)
+        val alertFlashColor = configuredAlertColor ?: AlertAppearance.defaultFlashColor(alertLevel)
+        val alertBackgroundColor = configuredAlertColor ?: AlertAppearance.defaultAlertBackground(alertLevel)
+        val alertFlashSize = AlertAppearance.normalizeSize(alertConfig.flashSize)
         
         handler = Handler(Looper.getMainLooper())
         
@@ -215,7 +220,10 @@ class AlarmActivity : ComponentActivity() {
                         repeatIndex = repeatIndex,
                         repeatTotal = repeatTotal,
                         repeatIntervalMinutes = repeatIntervalMin,
-                        onStopRepeating = { stopRepeatingAlerts(reminderId, repeatIndex) }
+                        onStopRepeating = { stopRepeatingAlerts(reminderId, repeatIndex) },
+                        alertBackgroundColor = alertBackgroundColor,
+                        flashColor = alertFlashColor,
+                        flashSize = alertFlashSize
                     )
                     // Draw the flash over the alarm screen too; previously it only
                     // lived in MainActivity and relied on the overlay permission.
@@ -260,7 +268,7 @@ class AlarmActivity : ComponentActivity() {
         
         // Only trigger screen flash if not in meeting mode
         if (meetingModeManager.shouldEnableFlash()) {
-            triggerScreenFlash(alertLevel)
+            triggerScreenFlash(alertConfig, alertLevel)
         }
         
         // Always cancel notification to avoid confusion when alarm is active
@@ -304,16 +312,12 @@ class AlarmActivity : ComponentActivity() {
         }
     }
     
-    private fun triggerScreenFlash(alertLevel: AlertLevel) {
+    private fun triggerScreenFlash(alertConfig: AlertConfig, alertLevel: AlertLevel) {
         try {
-            // Use different colors based on alert level
-            val flashColor = when (alertLevel) {
-                AlertLevel.LOW -> androidx.compose.ui.graphics.Color(0xFFFFFF00) // Yellow
-                AlertLevel.HIGH -> androidx.compose.ui.graphics.Color(0xFFFF8C00) // Dark Orange
-                AlertLevel.URGENT -> androidx.compose.ui.graphics.Color(0xFF8B0000) // Dark Red
-            }
+            val flashColor = AlertAppearance.resolveFlashColor(alertConfig.flashColor, alertLevel)
+            val flashSize = AlertAppearance.normalizeSize(alertConfig.flashSize)
             
-            android.util.Log.d("AlarmActivity", "Triggering flash for $alertLevel with color: $flashColor")
+            android.util.Log.d("AlarmActivity", "Triggering flash for $alertLevel color=$flashColor size=$flashSize")
             
             // Visual flash only here: AlarmActivity already plays the configured
             // sound and vibration, so do not add ScreenFlashManager's default
@@ -325,7 +329,8 @@ class AlarmActivity : ComponentActivity() {
                 5,
                 150,
                 playSound = false,
-                vibrate = false
+                vibrate = false,
+                flashSize = flashSize
             )
         } catch (e: Exception) {
             android.util.Log.e("AlarmActivity", "Screen flash failed: ${e.message}")
@@ -573,7 +578,10 @@ fun AlarmScreen(
     repeatIndex: Int = 0,
     repeatTotal: Int = 0,
     repeatIntervalMinutes: Int = 0,
-    onStopRepeating: () -> Unit = {}
+    onStopRepeating: () -> Unit = {},
+    alertBackgroundColor: Color = Color(0xFFFFA500),
+    flashColor: Color = Color(0xFFFFFF00),
+    flashSize: String = AlertAppearance.SIZE_FULL
 ) {
     val context = LocalContext.current
     var currentTime by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -606,11 +614,32 @@ fun AlarmScreen(
     
     val timeString = java.text.SimpleDateFormat("hh:mm:ss a", java.util.Locale.getDefault()).format(java.util.Date(currentTime))
     
-    val backgroundColor = when (alertLevel) {
-        AlertLevel.LOW -> Color(0xFFFFA500) // Orange
-        AlertLevel.HIGH -> Color(0xFFFF6B35) // Dark Orange
-        AlertLevel.URGENT -> Color(0xFF8B0000) // Dark Red
+    val backgroundColor = alertBackgroundColor
+    val normalizedFlashSize = AlertAppearance.normalizeSize(flashSize)
+    if (normalizedFlashSize != AlertAppearance.SIZE_FULL) {
+        CompactAlarmAlert(
+            title = title,
+            content = content,
+            color = flashColor,
+            sizeKey = normalizedFlashSize,
+            timeString = timeString,
+            soundStopped = soundStopped,
+            onStopSound = { stopSoundAndMark() },
+            onDismiss = onDismiss,
+            repeatEndless = repeatEndless,
+            repeatRemaining = repeatRemaining,
+            repeatIndex = repeatIndex,
+            repeatTotal = repeatTotal,
+            repeatIntervalMinutes = repeatIntervalMinutes,
+            repeatsStopped = repeatsStopped,
+            onStopRepeatingClick = {
+                onStopRepeating()
+                repeatsStopped = true
+            }
+        )
+        return
     }
+    val onBackground = AlertAppearance.contrastColor(backgroundColor)
     
     Box(
         modifier = Modifier
@@ -719,7 +748,7 @@ fun AlarmScreen(
                         .height(60.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = backgroundColor,
-                        contentColor = Color.White
+                        contentColor = onBackground
                     )
                 ) {
                     Icon(
@@ -844,6 +873,159 @@ fun AlarmScreen(
             }
         }
     } // Close main Box
+}
+
+/**
+ * Small / one-third-screen alert card for work-friendly alerts. The rest of
+ * the screen stays transparent so the underlying app remains visible.
+ */
+@Composable
+private fun CompactAlarmAlert(
+    title: String,
+    content: String,
+    color: Color,
+    sizeKey: String,
+    timeString: String,
+    soundStopped: Boolean,
+    onStopSound: () -> Unit,
+    onDismiss: () -> Unit,
+    repeatEndless: Boolean,
+    repeatRemaining: Int,
+    repeatIndex: Int,
+    repeatTotal: Int,
+    repeatIntervalMinutes: Int,
+    repeatsStopped: Boolean,
+    onStopRepeatingClick: () -> Unit
+) {
+    val tiny = AlertAppearance.normalizeSize(sizeKey) == AlertAppearance.SIZE_TINY
+    val onColor = AlertAppearance.contrastColor(color)
+    val shape = RoundedCornerShape(if (tiny) 14.dp else 18.dp)
+    val hasRepeat = (repeatEndless || repeatRemaining > 0) && !repeatsStopped
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (tiny) 0.06f else 0.25f)),
+        contentAlignment = if (tiny) Alignment.TopCenter else Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .then(
+                    if (tiny) {
+                        Modifier
+                            .padding(top = 46.dp, start = 14.dp, end = 14.dp)
+                            .widthIn(max = 350.dp)
+                            .fillMaxWidth()
+                    } else {
+                        Modifier
+                            .padding(horizontal = 8.dp)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.34f)
+                    }
+                )
+                .background(color, shape)
+                .padding(if (tiny) 10.dp else 14.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(if (tiny) 2.dp else 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "⏰ $timeString",
+                        color = onColor,
+                        fontSize = if (tiny) 10.sp else 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    if (hasRepeat) {
+                        Text(
+                            text = if (repeatEndless) "every ${repeatIntervalMinutes}m"
+                            else "alert ${repeatIndex + 1}/$repeatTotal",
+                            color = onColor.copy(alpha = 0.85f),
+                            fontSize = if (tiny) 9.sp else 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Text(
+                    text = title,
+                    color = onColor,
+                    fontSize = if (tiny) 14.sp else 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = if (tiny) 1 else 2,
+                    lineHeight = if (tiny) 17.sp else 22.sp
+                )
+                Text(
+                    text = content,
+                    color = onColor.copy(alpha = 0.9f),
+                    fontSize = if (tiny) 11.sp else 13.sp,
+                    maxLines = if (tiny) 1 else 4,
+                    lineHeight = if (tiny) 14.sp else 17.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (tiny) 4.dp else 8.dp)
+                ) {
+                    Button(
+                        onClick = onStopSound,
+                        enabled = !soundStopped,
+                        modifier = Modifier.height(if (tiny) 30.dp else 38.dp),
+                        contentPadding = PaddingValues(horizontal = if (tiny) 6.dp else 10.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Black.copy(alpha = 0.30f),
+                            contentColor = onColor,
+                            disabledContainerColor = Color(0xFF2E7D32),
+                            disabledContentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = if (soundStopped) "✓ STOPPED" else "STOP SOUND",
+                            fontSize = if (tiny) 9.sp else 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.height(if (tiny) 30.dp else 38.dp),
+                        contentPadding = PaddingValues(horizontal = if (tiny) 7.dp else 10.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.Black.copy(alpha = 0.30f),
+                            contentColor = onColor
+                        )
+                    ) {
+                        Text(
+                            text = "DISMISS",
+                            fontSize = if (tiny) 9.sp else 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    if (hasRepeat) {
+                        TextButton(
+                            onClick = onStopRepeatingClick,
+                            modifier = Modifier.height(if (tiny) 30.dp else 38.dp),
+                            contentPadding = PaddingValues(horizontal = if (tiny) 5.dp else 8.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = "STOP REPEAT",
+                                fontSize = if (tiny) 8.sp else 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = onColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 // Helper functions for alert level configuration

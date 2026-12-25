@@ -11,7 +11,10 @@ import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 object ScreenFlashManager {
@@ -39,22 +43,23 @@ object ScreenFlashManager {
         flashCount: Int = 8,
         intervalMs: Long = 150,
         playSound: Boolean = true,
-        vibrate: Boolean = true
+        vibrate: Boolean = true,
+        flashSize: String = AlertAppearance.SIZE_FULL
     ) {
         if (isFlashing) {
             android.util.Log.d("ScreenFlashManager", "Already flashing, skipping")
             return
         }
         
-        android.util.Log.d("ScreenFlashManager", "Starting flash sequence - Color: $flashColor, Duration: ${flashDurationMs}ms, Count: $flashCount")
+        android.util.Log.d("ScreenFlashManager", "Starting flash sequence - Color: $flashColor, Size: $flashSize, Duration: ${flashDurationMs}ms, Count: $flashCount")
         
         isFlashing = true
         
         // Trigger system-level screen flash that works even when phone is asleep
-        triggerSystemScreenFlash(context, flashColor, flashDurationMs, flashCount, intervalMs)
+        triggerSystemScreenFlash(context, flashColor, flashDurationMs, flashCount, intervalMs, flashSize)
         
         // Also trigger visual flash through FlashState for when app is visible
-        FlashState.triggerFlash(flashColor, flashDurationMs, flashCount, intervalMs)
+        FlashState.triggerFlash(flashColor, flashDurationMs, flashCount, intervalMs, flashSize)
         
         try {
             // Trigger vibration immediately (caller can opt out so "Visual only"
@@ -90,10 +95,11 @@ object ScreenFlashManager {
         flashColor: Color,
         flashDurationMs: Long,
         flashCount: Int,
-        intervalMs: Long
+        intervalMs: Long,
+        flashSize: String = AlertAppearance.SIZE_FULL
     ) {
         try {
-            android.util.Log.d("ScreenFlashManager", "Triggering system-level screen flash")
+            android.util.Log.d("ScreenFlashManager", "Triggering system-level screen flash size=$flashSize")
             
             // Check if we have overlay permission
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
@@ -122,11 +128,32 @@ object ScreenFlashManager {
                 if (currentFlash < flashCount) {
                     try {
                         // Create a new flash view for each iteration to avoid "already added" error
+                        val sizeKey = AlertAppearance.normalizeSize(flashSize)
+                        val metrics = context.resources.displayMetrics
+                        val density = context.resources.displayMetrics.density
+                        val tinyPx = (110f * density).toInt()
+                        val thirdPx = (metrics.heightPixels / 3).coerceAtLeast((140f * density).toInt())
                         val flashView = android.view.View(context).apply {
-                            setBackgroundColor(androidColor)
+                            if (sizeKey == AlertAppearance.SIZE_FULL) {
+                                setBackgroundColor(androidColor)
+                            } else {
+                                val rounded = android.graphics.drawable.GradientDrawable().apply {
+                                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                                    setColor(androidColor)
+                                    cornerRadius = 18f * density
+                                }
+                                background = rounded
+                            }
                             layoutParams = android.view.WindowManager.LayoutParams(
-                                android.view.WindowManager.LayoutParams.MATCH_PARENT,
-                                android.view.WindowManager.LayoutParams.MATCH_PARENT
+                                when (sizeKey) {
+                                    AlertAppearance.SIZE_TINY -> tinyPx
+                                    else -> android.view.WindowManager.LayoutParams.MATCH_PARENT
+                                },
+                                when (sizeKey) {
+                                    AlertAppearance.SIZE_TINY -> tinyPx
+                                    AlertAppearance.SIZE_ONE_THIRD -> thirdPx
+                                    else -> android.view.WindowManager.LayoutParams.MATCH_PARENT
+                                }
                             ).apply {
                                 // Use TYPE_APPLICATION_OVERLAY for Android 8+ (more reliable for sleep mode)
                                 type = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
@@ -135,6 +162,7 @@ object ScreenFlashManager {
                                     @Suppress("DEPRECATION")
                                     android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
                                 }
+                                gravity = android.view.Gravity.CENTER
                                 flags = android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                                         android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                                         android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
@@ -143,7 +171,7 @@ object ScreenFlashManager {
                                         android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN or
                                         android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                                         android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                                alpha = 0.95f // High visibility
+                                alpha = if (sizeKey == AlertAppearance.SIZE_FULL) 0.95f else 0.88f
                             }
                         }
                         
@@ -429,12 +457,22 @@ object FlashState {
     
     private var _flashInterval by mutableStateOf(300L)
     val flashInterval: Long get() = _flashInterval
-    
-    fun triggerFlash(color: Color, duration: Long, count: Int, interval: Long) {
+
+    private var _flashSize by mutableStateOf(AlertAppearance.SIZE_FULL)
+    val flashSize: String get() = _flashSize
+
+    fun triggerFlash(
+        color: Color,
+        duration: Long,
+        count: Int,
+        interval: Long,
+        size: String = AlertAppearance.SIZE_FULL
+    ) {
         _flashColor = color
         _flashDuration = duration
         _flashCount = count
         _flashInterval = interval
+        _flashSize = AlertAppearance.normalizeSize(size)
         _flashTrigger++ // Increment to trigger LaunchedEffect
     }
 }
@@ -447,6 +485,7 @@ fun ScreenFlashOverlay() {
     val flashDuration = FlashState.flashDuration
     val flashCount = FlashState.flashCount
     val flashInterval = FlashState.flashInterval
+    val flashSize = FlashState.flashSize
     
     var isVisible by remember { mutableStateOf(false) }
     var currentFlashCount by remember { mutableStateOf(0) }
@@ -475,9 +514,28 @@ fun ScreenFlashOverlay() {
     
     if (isVisible) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(flashColor.copy(alpha = 0.95f)) // Increased alpha for better visibility
-        )
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+            when (AlertAppearance.normalizeSize(flashSize)) {
+                AlertAppearance.SIZE_TINY -> Box(
+                    modifier = Modifier
+                        .size(110.dp)
+                        .background(flashColor.copy(alpha = 0.95f), shape)
+                )
+                AlertAppearance.SIZE_ONE_THIRD -> Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(1f / 3f)
+                        .background(flashColor.copy(alpha = 0.95f), shape)
+                )
+                else -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(flashColor.copy(alpha = 0.95f))
+                )
+            }
+        }
     }
 }
