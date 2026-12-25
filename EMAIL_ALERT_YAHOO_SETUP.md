@@ -1,6 +1,6 @@
 # Yahoo Mail → sound alert (Option 1) — phone setup note
 
-Updated: 2026-12-25 · App version: **5.5 (versionCode 46)**
+Updated: 2026-12-25 · App version: **5.6 (versionCode 47)**
 
 The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **not** log in to Yahoo or store a Yahoo password. It plays the chosen alert sound only when a new Yahoo Mail notification mentions the configured sender, and can auto-create a repeating reminder.
 
@@ -20,7 +20,7 @@ When a matching Yahoo Mail notification arrives and **Auto reminder — 5 alerts
 - **Tiny style:** only the small notification card is shown; there is no centered/extra flash box. One-third/Full still flash.
 - The alert uses the selected **Alert sound** (`Strong`/`ALARM` by default) and the selected **flash color / size**.
 - **Where to change Tiny / 1/3 / Full and color:**
-  - Home → **Captured** (photo icon) → **Flash style** (top-right), OR
+  - Home → **Captured** (photo icon) → **⚡ lightning icon** (top-right; tap opens setup, long-press shows tooltip `Flash setup — Blue · Tiny`), OR
   - Home → **Settings → Email Alerts** → **Flash color & size** button.
   - Compact **Email flash style** page: colors (Yellow, Orange, Red, Green, Blue, Purple, Teal, Pink), sizes **Tiny / 1/3 screen / Full screen**, Auto reminder switch, **Preview alert style**, **Test sound**.
 - **Default / current phone choice:** flash color **Blue**, flash size **Tiny** (fresh defaults also Blue + Tiny).
@@ -33,8 +33,8 @@ When a matching Yahoo Mail notification arrives and **Auto reminder — 5 alerts
 
 - Main **Reminder list** shows only ordinary reminders — News card and Picture → Reminder card are removed from it. News is the 📰 icon in the top bar; Captured is the photo icon in the top bar (top bar scrolls sideways if needed).
 - **Captured** page holds email reminders, photo/OCR reminders, and Amazon Returns:
-  - Filter chips: **All / Email / OCR / Returns** (fits one line)
-  - **Take photo** and **Choose image** moved here.
+  - Filter chips: **All / Email / OCR / Returns** — four equal-width compact chips that fit one line (no horizontal expansion).
+  - **Take photo** and **Choose image** moved here; flash setup is the small ⚡ icon in the Captured top bar.
   - Email cards are minimal: `Email: <subject>` + one Delete button.
   - Photo/OCR cards are compact with Edit / Archive / Delete.
 - **Dynamic page routing:** after an immediate email/photo reminder alert is dismissed, the app opens the matching Captured category page (`Email`, `Photos/OCR`, or `Returns`); importing a photo opens its captured category page automatically; tapping a captured reminder notification opens its category page.

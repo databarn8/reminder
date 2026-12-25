@@ -1,17 +1,20 @@
 package com.reminder.app.ui.screens
 
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -19,6 +22,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,7 +53,7 @@ private fun filterForCategory(category: String?): CapturedFilter = when (categor
     else -> CapturedFilter.ALL
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CapturedScreen(
     viewModel: ReminderViewModel,
@@ -59,7 +65,12 @@ fun CapturedScreen(
     onOpenReminder: (Reminder) -> Unit,
     onStyleClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val captured by viewModel.capturedReminders.collectAsState()
+    val flashColorLabel = AlertAppearance.colors
+        .firstOrNull { it.key == EmailAlertManager.flashColor(context) }?.label ?: "Blue"
+    val flashSizeLabel = AlertAppearance.sizes
+        .firstOrNull { it.key == EmailAlertManager.flashSize(context) }?.label ?: "Tiny"
     var filter by remember(initialCategory) {
         mutableStateOf(
             CapturedFilter.values().firstOrNull { it.key.equals(initialCategory, ignoreCase = true) }
@@ -99,8 +110,27 @@ fun CapturedScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = onStyleClick) {
-                        Text("Flash style", fontSize = 12.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .combinedClickable(
+                                onClick = onStyleClick,
+                                onLongClick = {
+                                    Toast.makeText(
+                                        context,
+                                        "Flash setup — $flashColorLabel · $flashSizeLabel",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FlashOn,
+                            contentDescription = "Flash setup — $flashColorLabel · $flashSizeLabel",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             )
@@ -111,12 +141,12 @@ fun CapturedScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            // Four equal-width compact chips so All/Email/OCR/Returns always fit one line.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CapturedFilter.values().forEach { option ->
                     val count = when (option) {
@@ -125,11 +155,28 @@ fun CapturedScreen(
                         CapturedFilter.RETURNS -> captured.count { it.category == "Amazon Returns" }
                         CapturedFilter.PHOTOS -> captured.count { it.category != "Yahoo Mail" && it.category != "Amazon Returns" }
                     }
-                    FilterChip(
-                        selected = filter == option,
-                        onClick = { filter = option },
-                        label = { Text("${option.label} ($count)", fontSize = 11.sp) }
-                    )
+                    val selected = filter == option
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            .clickable { filter = option },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${option.label} ($count)",
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             Row(
@@ -158,17 +205,6 @@ fun CapturedScreen(
                     Text("Choose image", fontSize = 12.sp)
                 }
             }
-            Text(
-                text = "Flash style: ${AlertAppearance.colors.firstOrNull { it.key == EmailAlertManager.flashColor(androidx.compose.ui.platform.LocalContext.current) }?.label ?: "Blue"} · " +
-                    (AlertAppearance.sizes.firstOrNull { it.key == EmailAlertManager.flashSize(androidx.compose.ui.platform.LocalContext.current) }?.label ?: "Tiny"),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onStyleClick)
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-            )
-
             if (visible.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
