@@ -1,6 +1,6 @@
 # Yahoo Mail → sound alert (Option 1) — phone setup note
 
-Updated: 2026-12-25 · App version: **5.4 (versionCode 45)**
+Updated: 2026-12-25 · App version: **5.5 (versionCode 46)**
 
 The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **not** log in to Yahoo or store a Yahoo password. It plays the chosen alert sound only when a new Yahoo Mail notification mentions the configured sender, and can auto-create a repeating reminder.
 
@@ -11,7 +11,13 @@ When a matching Yahoo Mail notification arrives and **Auto reminder — 5 alerts
 - Reminder creates a captured email item under category **`Yahoo Mail`**:
   - Reminder text: **`Email: <subject>`** (technical notification noise removed).
   - Total **5 alerts**, 5 minutes apart: first due **5 minutes later**, then +10, +15, +20 and +25 minutes from the email (or until STOP REPEATING / dismissed/deleted/turned off).
-- The email alert is intentionally minimal: it shows only **`Email: <subject>`** and one **DELETE** button at the end (which stops sound, cancels remaining alerts and deletes the reminder).
+- The email alert is intentionally minimal: it shows only **`Email: <subject>`** and one **DELETE** button at the end (which stops sound, cancels remaining alerts and deletes the reminder). No time, alert-level, sound/repeat controls or other setup chrome.
+- **Two separate saved toggles (v5.5):** **Sound** and **Flash**.
+  - Sound OFF + Flash ON → silent visual alert.
+  - Flash OFF + Sound ON → sound-only alert (no visible window).
+  - Both OFF → no scheduled alert alarms; reminder is still saved to Captured silently.
+  - They are on **Email flash style** and reflected in **Email Alerts**.
+- **Tiny style:** only the small notification card is shown; there is no centered/extra flash box. One-third/Full still flash.
 - The alert uses the selected **Alert sound** (`Strong`/`ALARM` by default) and the selected **flash color / size**.
 - **Where to change Tiny / 1/3 / Full and color:**
   - Home → **Captured** (photo icon) → **Flash style** (top-right), OR
@@ -27,7 +33,7 @@ When a matching Yahoo Mail notification arrives and **Auto reminder — 5 alerts
 
 - Main **Reminder list** shows only ordinary reminders — News card and Picture → Reminder card are removed from it. News is the 📰 icon in the top bar; Captured is the photo icon in the top bar (top bar scrolls sideways if needed).
 - **Captured** page holds email reminders, photo/OCR reminders, and Amazon Returns:
-  - Filter chips: **All / Email / Photos / OCR / Returns**
+  - Filter chips: **All / Email / OCR / Returns** (fits one line)
   - **Take photo** and **Choose image** moved here.
   - Email cards are minimal: `Email: <subject>` + one Delete button.
   - Photo/OCR cards are compact with Edit / Archive / Delete.
@@ -47,7 +53,8 @@ When a matching Yahoo Mail notification arrives and **Auto reminder — 5 alerts
 ### Reminder app
 - **Notification access:** ON for
   `com.reminder.app/com.reminder.app.utils.YahooMailNotificationListener`
-- **Play sound for matching mail:** ON
+- **Play sound for matching mail (Sound):** ON
+- **Flash notification for matching email (Flash):** ON
 - **Auto reminder — 5 alerts, 5 min apart:** ON
 - **Target sender:** `ohis.test@gmail.com, L Hockey` (aliases supported; comma/semicolon/newline separated; the first alias is shown in the reminder title)
 - **Sound:** `Strong`
@@ -97,4 +104,4 @@ bash /home/pinetree/AI/refactor3/kiro/notify.sh "notification test N" "message b
 
 - **Diagnostic:** Reminder → Settings → Email Alerts → **Diagnostic** (shows last Yahoo notification text, `Target matched: YES/NO`, last alert time, count, and skip reason).
 
-Last verified with `notify.sh` test 8: reminder #161 created with `repeatPattern {"alertRepeatIntervalMinutes":5,"alertRepeatCount":5}` and Blue/Tiny config; primary at +5 min and 4 repeats 5 min apart. Earlier `notify.sh` test 7 and SMTP display-name (`L Hockey`) tests verified sender matching and reminder creation. All test reminders were deleted/canceled afterward. Also live-verified Tiny/Blue and 1/3-screen/Green alert layouts and the in-app **Preview alert style** button.
+Last verified with `notify.sh` test 8: reminder #161 created with `repeatPattern {"alertRepeatIntervalMinutes":5,"alertRepeatCount":5}` and Blue/Tiny config; primary at +5 min and 4 repeats 5 min apart. Earlier `notify.sh` test 7 and SMTP display-name (`L Hockey`) tests verified sender matching and reminder creation. All test reminders were deleted/canceled afterward. Also live-verified Tiny/Blue and 1/3-screen/Green alert layouts, simple email alert preview (`Email: testSubject` + single DELETE), Captured page plus OCR filter, and the compact **Email flash style** page.

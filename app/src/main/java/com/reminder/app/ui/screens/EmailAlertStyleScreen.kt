@@ -33,6 +33,8 @@ fun EmailAlertStyleScreen(
     var colorKey by remember { mutableStateOf(EmailAlertManager.flashColor(context)) }
     var sizeKey by remember { mutableStateOf(EmailAlertManager.flashSize(context)) }
     var autoReminder by remember { mutableStateOf(EmailAlertManager.autoReminderEnabled(context)) }
+    var soundOn by remember { mutableStateOf(EmailAlertManager.isEnabled(context)) }
+    var flashOn by remember { mutableStateOf(EmailAlertManager.flashEnabled(context)) }
 
     Scaffold(
         topBar = {
@@ -119,6 +121,56 @@ fun EmailAlertStyleScreen(
                                 label = { Text(option.label, fontSize = 12.sp) }
                             )
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sound",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Play sound when this sender's mail arrives",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = soundOn,
+                            onCheckedChange = {
+                                soundOn = it
+                                EmailAlertManager.setEnabled(context, it)
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Flash",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Show the visual email alert (Tiny / 1/3 / Full)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = flashOn,
+                            onCheckedChange = {
+                                flashOn = it
+                                EmailAlertManager.setFlashEnabled(context, it)
+                            }
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

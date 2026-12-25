@@ -46,6 +46,12 @@ object ScreenFlashManager {
         vibrate: Boolean = true,
         flashSize: String = AlertAppearance.SIZE_FULL
     ) {
+        val normalizedFlashSize = AlertAppearance.normalizeSize(flashSize)
+        if (normalizedFlashSize == AlertAppearance.SIZE_TINY) {
+            // Tiny style is the small notification card only: no centered/fullscreen flash box.
+            android.util.Log.d("ScreenFlashManager", "Tiny flash: skipping separate flash overlay")
+            return
+        }
         if (isFlashing) {
             android.util.Log.d("ScreenFlashManager", "Already flashing, skipping")
             return

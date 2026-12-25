@@ -41,6 +41,7 @@ object EmailAlertManager {
     private const val KEY_AUTO_REMINDER_ENABLED = "auto_reminder_enabled"
     private const val KEY_FLASH_COLOR = "flash_color"
     private const val KEY_FLASH_SIZE = "flash_size"
+    private const val KEY_FLASH_ENABLED = "flash_enabled"
 
     private const val KEY_LAST_YAHOO_TEXT = "last_yahoo_text"
     private const val KEY_LAST_YAHOO_AT = "last_yahoo_at"
@@ -90,7 +91,16 @@ object EmailAlertManager {
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
-        if (!enabled) stopActiveEmailReminderAlarms(context)
+        if (!enabled && !flashEnabled(context)) stopActiveEmailReminderAlarms(context)
+    }
+
+    /** Separate visual-alert toggle (flash). */
+    fun flashEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FLASH_ENABLED, true)
+
+    fun setFlashEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FLASH_ENABLED, enabled).apply()
+        if (!enabled && !isEnabled(context)) stopActiveEmailReminderAlarms(context)
     }
 
     fun targetSender(context: Context): String {
@@ -211,8 +221,13 @@ object EmailAlertManager {
     /** Preview the configured alert color/size without sound or vibration. */
     fun previewAlertStyle(context: Context) {
         try {
-            val config = buildAlertConfig(context, includeSound = false).copy(
-                vibration = VibrationConfig(enabled = false)
+            val config = buildAlertConfig(
+                context,
+                includeSound = false,
+                includeFlash = true
+            ).copy(
+                vibration = VibrationConfig(enabled = false),
+                flashEnabled = true
             )
             val intent = Intent(context, AlarmActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -272,10 +287,6 @@ object EmailAlertManager {
             .putBoolean(KEY_LAST_MATCH, matched)
             .apply()
 
-        if (!enabled) {
-            p.edit().putString(KEY_LAST_SKIP_NOTE, "Alerts are turned off").apply()
-            return false
-        }
         if (!matched) {
             p.edit().putString(KEY_LAST_SKIP_NOTE, "Target sender not found in notification").apply()
             return false
@@ -299,6 +310,8 @@ object EmailAlertManager {
         }
 
         val sound = soundType(context)
+        val soundOn = enabled
+        val flashOn = flashEnabled(context)
         val shouldCreateReminder = createReminder && autoReminderEnabled(context)
         p.edit()
             .putString(KEY_LAST_SIGNATURE, signature)
@@ -308,37 +321,43 @@ object EmailAlertManager {
             .putString(KEY_LAST_ALERT_SOUND, sound.name)
             .apply()
 
-        playAlertSound(context, sound)
+        if (soundOn) playAlertSound(context, sound)
         if (shouldCreateReminder) {
             val app = context.applicationContext
             scope.launch {
                 try {
-                    createEmailReminder(app, text, target, now)
+                    createEmailReminder(app, text, target, now, soundOn, flashOn)
                 } catch (e: Exception) {
                     android.util.Log.e("EmailAlertManager", "Could not create email reminder: ${e.message}", e)
                     prefs(app).edit().putString(KEY_LAST_REMINDER_ERROR, e.message ?: "unknown error").apply()
                 }
             }
         }
-        return true
+        return soundOn || shouldCreateReminder
     }
 
-    private fun buildAlertConfig(context: Context, includeSound: Boolean = true): AlertConfig {
+    private fun buildAlertConfig(
+        context: Context,
+        includeSound: Boolean = true,
+        includeFlash: Boolean = true
+    ): AlertConfig {
+        val effectiveSound = includeSound && isEnabled(context)
         return AlertConfig(
             alertType = AlertType.NOTIFICATION_SOUND,
             vibration = VibrationConfig(
-                enabled = includeSound,
+                enabled = effectiveSound,
                 pattern = VibrationPattern.DOUBLE,
                 intensity = VibrationIntensity.STRONG
             ),
             sound = SoundConfig(
-                enabled = includeSound,
+                enabled = effectiveSound,
                 type = soundType(context),
                 volume = 0.9f,
                 repeatCount = 1
             ),
             flashColor = flashColor(context),
-            flashSize = flashSize(context)
+            flashSize = flashSize(context),
+            flashEnabled = includeFlash && flashEnabled(context)
         )
     }
 
@@ -346,14 +365,16 @@ object EmailAlertManager {
         context: Context,
         rawText: String,
         targetSender: String,
-        now: Long
+        now: Long,
+        soundOn: Boolean,
+        flashOn: Boolean
     ) {
         val app = context.applicationContext
         val dueMs = now + REMINDER_REPEAT_MINUTES * 60_000L
         val zone = ZoneId.systemDefault()
         val nowDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val dueDateTime = Instant.ofEpochMilli(dueMs).atZone(zone).toLocalDateTime()
-        val config = buildAlertConfig(app, includeSound = true)
+        val config = buildAlertConfig(app, includeSound = soundOn, includeFlash = flashOn)
         val repeatPattern = RepeatPattern(
             alertRepeatIntervalMinutes = REMINDER_REPEAT_MINUTES,
             alertRepeatCount = REMINDER_REPEAT_COUNT
@@ -377,10 +398,14 @@ object EmailAlertManager {
         val dao = ReminderDatabase.getDatabase(app).reminderDao()
         val id = dao.insertReminder(reminder)
         val saved = reminder.copy(id = id.toInt())
-        try {
-            NotificationScheduler.scheduleReminder(app, saved)
-        } catch (e: Exception) {
-            android.util.Log.e("EmailAlertManager", "Could not schedule email reminder: ${e.message}", e)
+        if (soundOn || flashOn) {
+            try {
+                NotificationScheduler.scheduleReminder(app, saved)
+            } catch (e: Exception) {
+                android.util.Log.e("EmailAlertManager", "Could not schedule email reminder: ${e.message}", e)
+            }
+        } else {
+            android.util.Log.d("EmailAlertManager", "Email reminder $id created with sound & flash both OFF (no alarms)")
         }
         prefs(app).edit()
             .putLong(KEY_LAST_REMINDER_ID, id)

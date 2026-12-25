@@ -206,8 +206,24 @@ class AlarmActivity : ComponentActivity() {
         val alertFlashColor = configuredAlertColor ?: AlertAppearance.defaultFlashColor(alertLevel)
         val alertBackgroundColor = configuredAlertColor ?: AlertAppearance.defaultAlertBackground(alertLevel)
         val alertFlashSize = AlertAppearance.normalizeSize(alertConfig.flashSize)
-        
+        if (!alertConfig.flashEnabled && !alertConfig.sound.enabled) {
+            // Both visual flash and sound are disabled: no alert interruption.
+            finish()
+            return
+        }
         handler = Handler(Looper.getMainLooper())
+        if (!alertConfig.flashEnabled) {
+            // Sound-only alert: play the configured sound, show no visual window.
+            startRepeatingAlarm(alertConfig, alertLevel, reminderId)
+            handler?.postDelayed({
+                if (!isAlarmDismissed) {
+                    isAlarmDismissed = true
+                    stopAlarmSoundOnly()
+                    finish()
+                }
+            }, 5000L)
+            return
+        }
         
         setContent {
             ReminderAppTheme {
@@ -279,8 +295,8 @@ class AlarmActivity : ComponentActivity() {
             playAlarmSound(alertConfig.sound, alertLevel, soundTimes)
         }
         
-        // Only trigger screen flash if not in meeting mode
-        if (meetingModeManager.shouldEnableFlash()) {
+        // Only trigger screen flash if enabled and not in meeting mode
+        if (alertConfig.flashEnabled && meetingModeManager.shouldEnableFlash()) {
             triggerScreenFlash(alertConfig, alertLevel)
         }
         
@@ -327,6 +343,7 @@ class AlarmActivity : ComponentActivity() {
     
     private fun triggerScreenFlash(alertConfig: AlertConfig, alertLevel: AlertLevel) {
         try {
+            if (!alertConfig.flashEnabled) return
             val flashColor = AlertAppearance.resolveFlashColor(alertConfig.flashColor, alertLevel)
             val flashSize = AlertAppearance.normalizeSize(alertConfig.flashSize)
             

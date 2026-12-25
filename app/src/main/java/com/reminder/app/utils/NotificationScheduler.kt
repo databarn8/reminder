@@ -84,7 +84,7 @@ class NotificationScheduler : BroadcastReceiver() {
         android.util.Log.d("NotificationScheduler", "Show notification: $shouldShowNotification, Flash: $shouldEnableFlash, Sound: $shouldEnableSound, Vibration: $shouldEnableVibration")
         
         // Trigger screen flash if enabled
-        if (enableFlash && shouldEnableFlash) {
+        if (enableFlash && shouldEnableFlash && alertConfig?.flashEnabled != false) {
             val configuredColor = AlertAppearance.colorForKey(alertConfig?.flashColor)
             val flashColor = configuredColor ?: when (triggerType) {
                 "MINUTES_BEFORE" -> androidx.compose.ui.graphics.Color(android.graphics.Color.YELLOW)

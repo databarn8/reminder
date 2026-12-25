@@ -37,6 +37,7 @@ fun EmailAlertsScreen(
 ) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(EmailAlertManager.isEnabled(context)) }
+    var flashEnabled by remember { mutableStateOf(EmailAlertManager.flashEnabled(context)) }
     var targetInput by remember { mutableStateOf(EmailAlertManager.targetSender(context)) }
     var soundType by remember { mutableStateOf(EmailAlertManager.soundType(context)) }
     var autoReminder by remember { mutableStateOf(EmailAlertManager.autoReminderEnabled(context)) }
@@ -162,7 +163,7 @@ fun EmailAlertsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Play sound for matching mail",
+                                text = "Sound for matching email",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
@@ -177,6 +178,30 @@ fun EmailAlertsScreen(
                             onCheckedChange = {
                                 enabled = it
                                 EmailAlertManager.setEnabled(context, it)
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Flash notification for matching email",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Visual alert using the color and size below",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = flashEnabled,
+                            onCheckedChange = {
+                                flashEnabled = it
+                                EmailAlertManager.setFlashEnabled(context, it)
                             }
                         )
                     }

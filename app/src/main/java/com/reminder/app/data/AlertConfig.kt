@@ -18,7 +18,9 @@ data class AlertConfig(
     /** Optional custom flash/alert color (AlertAppearance key); null = by alert level. */
     val flashColor: String? = null,
     /** "TINY", "ONE_THIRD" or "FULL" (null = FULL). */
-    val flashSize: String? = null
+    val flashSize: String? = null,
+    /** Whether this reminder shows its visual alert screen/flash. */
+    val flashEnabled: Boolean = true
 ) {
     companion object {
         fun fromJson(json: String): AlertConfig {

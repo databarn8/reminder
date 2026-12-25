@@ -36,7 +36,7 @@ import java.util.Locale
 private enum class CapturedFilter(val key: String, val label: String) {
     ALL("ALL", "All"),
     EMAIL("EMAIL", "Email"),
-    PHOTOS("PHOTOS", "Photos / OCR"),
+    PHOTOS("PHOTOS", "OCR"),
     RETURNS("RETURNS", "Returns")
 }
 
