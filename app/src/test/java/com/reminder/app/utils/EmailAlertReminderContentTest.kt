@@ -35,6 +35,15 @@ class EmailAlertReminderContentTest {
     }
 
     @Test
+    fun `display-name alias extracts the subject and uses primary email as sender`() {
+        val content = EmailAlertReminderContent.buildReminderContent(
+            "L Hockey : test from web | androidx.core.app.NotificationCompat\$InboxStyle",
+            "ohis.test@gmail.com, L Hockey"
+        )
+        assertEquals("New email from ohis.test@gmail.com\ntest from web", content)
+    }
+
+    @Test
     fun `falls back to readable text when no sender subject pair exists`() {
         val content = EmailAlertReminderContent.buildReminderContent(
             "xu100@yahoo.com | Your package is arriving",

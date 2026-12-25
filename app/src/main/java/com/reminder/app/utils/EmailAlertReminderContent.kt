@@ -11,7 +11,10 @@ object EmailAlertReminderContent {
     private val NEW_MESSAGE_COUNT = Regex("""^\d+\s+new\s+messages?$""", RegexOption.IGNORE_CASE)
 
     fun buildReminderContent(rawNotificationText: String, targetSender: String): String {
-        val target = targetSender.trim()
+        val aliases = targetSender.split(',', ';', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val target = aliases.firstOrNull() ?: targetSender.trim()
         val parts = rawNotificationText
             .replace('\u00A0', ' ')
             .split(" | ")
@@ -21,23 +24,27 @@ object EmailAlertReminderContent {
 
         val subjects = mutableListOf<String>()
         for ((index, part) in parts.withIndex()) {
-            val at = part.indexOf(target, ignoreCase = true)
-            if (at < 0) continue
-            var rest = part.substring(at + target.length).trim()
+            val matchedAlias = aliases.firstOrNull { alias ->
+                part.indexOf(alias, ignoreCase = true) >= 0
+            } ?: continue
+            val at = part.indexOf(matchedAlias, ignoreCase = true)
+            var rest = part.substring(at + matchedAlias.length).trim()
             rest = rest.trimStart(':', '-', '–', '—', ' ', '\t').trim()
             if (rest.isEmpty()) {
                 val next = parts.getOrNull(index + 1)?.trim().orEmpty()
-                if (next.isNotEmpty() && !next.equals(target, ignoreCase = true)) rest = next
+                if (next.isNotEmpty() && aliases.none { it.equals(next, ignoreCase = true) }) {
+                    rest = next
+                }
             }
-            if (rest.isNotEmpty() && !rest.equals(target, ignoreCase = true)) {
+            if (rest.isNotEmpty() && aliases.none { it.equals(rest, ignoreCase = true) }) {
                 if (subjects.none { it.equals(rest, ignoreCase = true) }) subjects.add(rest)
             }
         }
 
         val fallback = parts
-            .filterNot { it.equals(target, ignoreCase = true) }
+            .filterNot { part -> aliases.any { it.equals(part, ignoreCase = true) } }
             .filterNot { it.equals(EmailAlertMatcher.YAHOO_ACCOUNT, ignoreCase = true) }
-            .filterNot { it.contains(target, ignoreCase = true) }
+            .filterNot { part -> aliases.any { part.contains(it, ignoreCase = true) } }
             .distinctBy { it.lowercase() }
             .joinToString(" | ")
             .take(300)

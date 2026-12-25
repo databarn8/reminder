@@ -44,6 +44,14 @@ class EmailAlertMatcherTest {
     }
 
     @Test
+    fun `multiple aliases match either email or display name`() {
+        val aliases = "ohis.test@gmail.com, L Hockey"
+        assertTrue(EmailAlertMatcher.matchesTarget("L Hockey : test from web", aliases))
+        assertTrue(EmailAlertMatcher.matchesTarget("ohis.test@gmail.com : aistock: test", aliases))
+        assertFalse(EmailAlertMatcher.matchesTarget("Someone Else : test", aliases))
+    }
+
+    @Test
     fun `blank target never matches`() {
         assertFalse(EmailAlertMatcher.matchesTarget("ohis.test@gmail.com", ""))
         assertFalse(EmailAlertMatcher.matchesTarget("ohis.test@gmail.com", "   "))

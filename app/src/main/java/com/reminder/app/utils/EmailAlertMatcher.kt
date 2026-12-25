@@ -12,18 +12,27 @@ object EmailAlertMatcher {
     const val DEFAULT_TARGET_SENDER = "ohis.test@gmail.com"
 
     /**
-     * True when the notification text names [targetSender] (full email), or
-     * its local part as a standalone token (Yahoo sometimes shows just the
-     * contact name / local part when the address is not a saved contact).
+     * True when the notification text names any target entry (full email), or
+     * an entry's local part/display name as a standalone token. Multiple aliases
+     * can be comma/semicolon/newline separated — e.g. the email address plus the
+     * Gmail display name Yahoo may show instead of the address.
      */
     fun matchesTarget(notificationText: String, targetSender: String): Boolean {
-        val target = targetSender.trim().lowercase(Locale.US)
-        if (target.isEmpty()) return false
-        val haystack = notificationText.lowercase(Locale.US)
-        if (haystack.contains(target)) return true
+        val entries = targetSender.split(',', ';', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (entries.isEmpty()) return false
+        return entries.any { matchesSingle(notificationText, it) }
+    }
 
-        if (target.contains('@')) {
-            val local = target.substringBefore('@')
+    private fun matchesSingle(notificationText: String, target: String): Boolean {
+        val cleanTarget = target.trim().lowercase(Locale.US)
+        if (cleanTarget.isEmpty()) return false
+        val haystack = notificationText.lowercase(Locale.US)
+        if (haystack.contains(cleanTarget)) return true
+
+        if (cleanTarget.contains('@')) {
+            val local = cleanTarget.substringBefore('@')
             if (local.length >= 3) {
                 val pattern = Regex(
                     "(?<![a-z0-9._%+-])" + Regex.escape(local) + "(?![a-z0-9._%+-])"

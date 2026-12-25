@@ -185,9 +185,14 @@ fun EmailAlertsScreen(
                     OutlinedTextField(
                         value = targetInput,
                         onValueChange = { targetInput = it },
-                        label = { Text("Alert sender email") },
+                        label = { Text("Alert sender email / display name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "You can add comma-separated aliases, e.g. ohis.test@gmail.com, L Hockey (a name Yahoo shows instead of the address).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
