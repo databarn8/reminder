@@ -249,12 +249,12 @@ fun EmailAlertsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Auto reminder — repeat every 5 min",
+                                text = "Auto reminder — ${EmailAlertManager.REMINDER_REPEAT_COUNT} alerts, ${EmailAlertManager.REMINDER_REPEAT_MINUTES} min apart",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Adds a \"Yahoo Mail\" reminder and shows it every ${EmailAlertManager.REMINDER_REPEAT_MINUTES} min until STOP REPEATING / deleted. Turning off cancels active email reminder alarms.",
+                                text = "Adds a \"Yahoo Mail\" reminder and shows it ${EmailAlertManager.REMINDER_REPEAT_COUNT} times (${EmailAlertManager.REMINDER_REPEAT_MINUTES} min apart) until STOP REPEATING / dismissed. Turning off cancels active email reminder alarms.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

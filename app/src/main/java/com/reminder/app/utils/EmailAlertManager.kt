@@ -62,6 +62,8 @@ object EmailAlertManager {
     private const val MIN_ALERT_GAP_MS = 2_500L
 
     const val REMINDER_REPEAT_MINUTES = 5
+    /** Total reminder alerts including the first (alerts at +5, +10, +15, +20, +25 min). */
+    const val REMINDER_REPEAT_COUNT = 5
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -126,7 +128,9 @@ object EmailAlertManager {
     }
 
     fun flashColor(context: Context): String =
-        AlertAppearance.normalizeColorKey(prefs(context).getString(KEY_FLASH_COLOR, null))
+        AlertAppearance.normalizeColorKey(
+            prefs(context).getString(KEY_FLASH_COLOR, AlertAppearance.COLOR_BLUE)
+        )
 
     fun setFlashColor(context: Context, colorKey: String) {
         prefs(context).edit()
@@ -135,7 +139,9 @@ object EmailAlertManager {
     }
 
     fun flashSize(context: Context): String =
-        AlertAppearance.normalizeSize(prefs(context).getString(KEY_FLASH_SIZE, null))
+        AlertAppearance.normalizeSize(
+            prefs(context).getString(KEY_FLASH_SIZE, AlertAppearance.SIZE_TINY)
+        )
 
     fun setFlashSize(context: Context, sizeKey: String) {
         prefs(context).edit()
@@ -350,7 +356,7 @@ object EmailAlertManager {
         val config = buildAlertConfig(app, includeSound = true)
         val repeatPattern = RepeatPattern(
             alertRepeatIntervalMinutes = REMINDER_REPEAT_MINUTES,
-            alertRepeatCount = 0 // endless until STOP REPEATING / delete / archive
+            alertRepeatCount = REMINDER_REPEAT_COUNT
         )
         val reminder = Reminder(
             content = EmailAlertReminderContent.buildReminderContent(rawText, targetSender),
@@ -382,7 +388,7 @@ object EmailAlertManager {
             .apply()
         android.util.Log.d(
             "EmailAlertManager",
-            "Created email reminder $id (${saved.category}) due=${java.util.Date(dueMs)} repeat=every ${REMINDER_REPEAT_MINUTES}m"
+            "Created email reminder $id (${saved.category}) due=${java.util.Date(dueMs)} alerts=${REMINDER_REPEAT_COUNT} every ${REMINDER_REPEAT_MINUTES}m"
         )
     }
 

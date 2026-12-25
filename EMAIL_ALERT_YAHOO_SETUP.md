@@ -1,6 +1,6 @@
 # Yahoo Mail → sound alert (Option 1) — phone setup note
 
-Updated: 2026-12-25 · App version: **5.1 (versionCode 42)**
+Updated: 2026-12-25 · App version: **5.2 (versionCode 43)**
 
 The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **not** log in to Yahoo or store a Yahoo password. It plays the chosen alert sound only when a new Yahoo Mail notification mentions the configured sender, and can auto-create a repeating reminder.
 
