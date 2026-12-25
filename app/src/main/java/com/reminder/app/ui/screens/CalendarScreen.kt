@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.reminder.app.data.Reminder
 import com.reminder.app.data.TodoRecord
 import com.reminder.app.ui.calendar.CalendarViewType
+import com.reminder.app.ui.calendar.CalendarUtils
 import com.reminder.app.viewmodel.ReminderViewModel
 import java.time.LocalDate
 import java.time.YearMonth
@@ -910,7 +911,7 @@ fun YearlyView(
                             .clickable(
                                 onClick = { 
                                     android.util.Log.d("CalendarTest", "Year view CLICKED: month $month with ${monthReminders.size} reminders")
-                                    val newDate = currentDate.withMonth(month).withDayOfMonth(1)
+                                    val newDate = CalendarUtils.dateForMonthSelection(currentDate, month)
                                     android.util.Log.d("CalendarTest", "Year view calling onDateClick with: $newDate")
                                     onDateClick(newDate)
                                     android.util.Log.d("CalendarTest", "Year view onDateClick returned")
@@ -922,7 +923,7 @@ fun YearlyView(
                                 detectTapGestures(
                                     onTap = {
                                         android.util.Log.d("CalendarTest", "Year view TAP DETECTED for month: $month")
-                                        val newDate = currentDate.withMonth(month).withDayOfMonth(1)
+                                        val newDate = CalendarUtils.dateForMonthSelection(currentDate, month)
                                         onDateClick(newDate)
                                     }
                                 )

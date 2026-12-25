@@ -35,4 +35,12 @@ object CalendarUtils {
         return listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", 
                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
     }
+
+    /**
+     * Picking a month in the Year view moves into that month while keeping the
+     * day the user is on (today's day when coming from today), instead of
+     * snapping to the 1st. Invalid days clamp to the month's last day.
+     */
+    fun dateForMonthSelection(currentDate: LocalDate, month: Int): LocalDate =
+        currentDate.withMonth(month)
 }

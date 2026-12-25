@@ -80,6 +80,28 @@ class CalendarUtilsTest {
     }
     
     @Test
+    fun testYearMonthSelectionKeepsCurrentDay() {
+        // Dec 25 in the Year view -> Dec 25 (not Dec 1), so Day/Week views open today.
+        assertEquals(
+            LocalDate.of(2026, 12, 25),
+            CalendarUtils.dateForMonthSelection(LocalDate.of(2026, 12, 25), 12)
+        )
+        assertEquals(
+            LocalDate.of(2026, 2, 25),
+            CalendarUtils.dateForMonthSelection(LocalDate.of(2026, 12, 25), 2)
+        )
+        assertEquals(
+            LocalDate.of(2026, 1, 25),
+            CalendarUtils.dateForMonthSelection(LocalDate.of(2026, 12, 25), 1)
+        )
+        // Day 31 clamps to the selected month's last valid day.
+        assertEquals(
+            LocalDate.of(2026, 2, 28),
+            CalendarUtils.dateForMonthSelection(LocalDate.of(2026, 1, 31), 2)
+        )
+    }
+
+    @Test
     fun testJanuary2026CalendarLayout() {
         // January 2026: January 1st is Thursday
         val january2026 = LocalDate.of(2026, 1, 1)
