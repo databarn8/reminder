@@ -31,6 +31,15 @@ interface NewsDao {
     @Query("UPDATE news_items SET read = 1 WHERE id = :id")
     suspend fun markRead(id: Int)
 
+    @Query("UPDATE news_items SET bucket = :bucket WHERE id = :id")
+    suspend fun setBucket(id: Int, bucket: String)
+
+    @Query("DELETE FROM news_items WHERE id = :id")
+    suspend fun deleteById(id: Int)
+
+    @Query("DELETE FROM news_items WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Int>)
+
     /** Story keys the user is following, used to attach fresh headlines to them. */
     @Query("SELECT DISTINCT storyKey FROM news_items WHERE followed = 1 AND storyKey IS NOT NULL")
     suspend fun followedStoryKeys(): List<String>

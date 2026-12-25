@@ -45,6 +45,13 @@ object NewsSources {
     /** Feeds enabled on a fresh install (MarketWatch included for finance news). */
     val defaultFeedIds: Set<String> = setOf("bbc_world", "npr_news", "hn", "mw_top", "mw_bulletins")
 
+    /** True when the source is one of the finance feeds where advice columns are common. */
+    fun isFinanceSource(source: String?): Boolean {
+        if (source == null) return true
+        val feed = feeds.firstOrNull { it.name == source } ?: return false
+        return feed.topic == "Markets & finance"
+    }
+
     /** Topics in feed order, each with its feeds. */
     fun byTopic(): List<Pair<String, List<NewsFeed>>> =
         feeds.groupBy { it.topic }.toList()
@@ -52,25 +59,53 @@ object NewsSources {
     fun feedsFor(ids: Set<String>): List<NewsFeed> = feeds.filter { it.id in ids }
 }
 
-/** The user's News setup: which kinds (feeds) to fetch/show, plus optional keep-words. */
+/** The user's News setup: feeds, keep-words, and junk filter rules. */
 data class NewsSettings(
     val feedIds: Set<String> = NewsSources.defaultFeedIds,
-    val keywordsRaw: String = ""
+    val keywordsRaw: String = "",
+    val junkEnabled: Boolean = true,
+    val junkPhrasesRaw: String = NewsNoiseFilter.DEFAULT_PHRASES_RAW,
+    val smartAdviceFilter: Boolean = true,
+    val junkSignatures: Set<String> = emptySet()
 ) {
     val feeds: List<NewsFeed> get() = NewsSources.feedsFor(feedIds)
     val feedNames: Set<String> get() = feeds.mapTo(HashSet()) { it.name }
     val keywords: List<String> get() = NewsFilterRules.parseKeywords(keywordsRaw)
-    val isDefault: Boolean get() = feedIds == NewsSources.defaultFeedIds && keywordsRaw.isBlank()
+    val isDefault: Boolean get() =
+        feedIds == NewsSources.defaultFeedIds &&
+            keywordsRaw.isBlank() &&
+            junkEnabled &&
+            junkPhrasesRaw.trim() == NewsNoiseFilter.DEFAULT_PHRASES_RAW.trim() &&
+            smartAdviceFilter &&
+            junkSignatures.isEmpty()
 
     companion object {
-        fun fromStored(ids: Set<String>?, keywords: String?): NewsSettings {
+        fun fromStored(
+            ids: Set<String>?,
+            keywords: String?,
+            junkEnabled: Boolean? = null,
+            junkPhrases: String? = null,
+            smartAdvice: Boolean? = null,
+            junkSignatures: Set<String>? = null
+        ): NewsSettings {
             val validIds = NewsSources.feeds.map { it.id }.toSet()
             val selected = if (ids == null) {
                 NewsSources.defaultFeedIds
             } else {
                 ids.filter { it in validIds }.toSet()
             }
-            return NewsSettings(selected, keywords.orEmpty())
+            return NewsSettings(
+                feedIds = selected,
+                keywordsRaw = keywords.orEmpty(),
+                junkEnabled = junkEnabled ?: true,
+                junkPhrasesRaw = junkPhrases ?: NewsNoiseFilter.DEFAULT_PHRASES_RAW,
+                smartAdviceFilter = smartAdvice ?: true,
+                junkSignatures = junkSignatures
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    ?: emptySet()
+            )
         }
     }
 }
@@ -80,12 +115,23 @@ object NewsPrefs {
     private const val PREFS = "news_prefs"
     private const val KEY_FEEDS = "feed_ids"
     private const val KEY_KEYWORDS = "keywords"
+    private const val KEY_JUNK_ENABLED = "junk_enabled"
+    private const val KEY_JUNK_PHRASES = "junk_phrases"
+    private const val KEY_SMART_JUNK = "smart_junk_filter"
+    private const val KEY_JUNK_SIGNATURES = "junk_signatures"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun load(context: Context): NewsSettings {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = prefs(context)
         return NewsSettings.fromStored(
-            prefs.getStringSet(KEY_FEEDS, null),
-            prefs.getString(KEY_KEYWORDS, null)
+            ids = p.getStringSet(KEY_FEEDS, null),
+            keywords = p.getString(KEY_KEYWORDS, null),
+            junkEnabled = if (p.contains(KEY_JUNK_ENABLED)) p.getBoolean(KEY_JUNK_ENABLED, true) else null,
+            junkPhrases = p.getString(KEY_JUNK_PHRASES, null),
+            smartAdvice = if (p.contains(KEY_SMART_JUNK)) p.getBoolean(KEY_SMART_JUNK, true) else null,
+            junkSignatures = p.getStringSet(KEY_JUNK_SIGNATURES, null)
         )
     }
 
@@ -96,13 +142,53 @@ object NewsPrefs {
     }
 
     fun setSelectedFeedIds(context: Context, ids: Set<String>) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putStringSet(KEY_FEEDS, ids.toSet()).apply()
+        prefs(context).edit().putStringSet(KEY_FEEDS, ids.toSet()).apply()
     }
 
     fun setKeywords(context: Context, raw: String) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_KEYWORDS, raw).apply()
+        prefs(context).edit().putString(KEY_KEYWORDS, raw).apply()
+    }
+
+    fun setJunkEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_JUNK_ENABLED, enabled).apply()
+    }
+
+    fun setJunkPhrases(context: Context, raw: String) {
+        prefs(context).edit().putString(KEY_JUNK_PHRASES, raw).apply()
+    }
+
+    fun setSmartAdviceFilter(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SMART_JUNK, enabled).apply()
+    }
+
+    /** Learns a junk pattern from a headline the user put in the Junk bucket. */
+    fun addJunkSignature(context: Context, title: String): String? {
+        val signature = NewsNoiseFilter.signatureFor(title) ?: return null
+        val p = prefs(context)
+        val current = p.getStringSet(KEY_JUNK_SIGNATURES, emptySet())
+            ?.filter { it.isNotBlank() }
+            ?.toMutableSet()
+            ?: mutableSetOf()
+        if (current.add(signature)) {
+            p.edit().putStringSet(KEY_JUNK_SIGNATURES, current.toSet()).apply()
+        }
+        return signature
+    }
+
+    fun removeJunkSignature(context: Context, title: String) {
+        val signature = NewsNoiseFilter.signatureFor(title) ?: return
+        val p = prefs(context)
+        val current = p.getStringSet(KEY_JUNK_SIGNATURES, emptySet())
+            ?.filter { it.isNotBlank() }
+            ?.toMutableSet()
+            ?: return
+        if (current.remove(signature)) {
+            p.edit().putStringSet(KEY_JUNK_SIGNATURES, current.toSet()).apply()
+        }
+    }
+
+    fun clearJunkSignatures(context: Context) {
+        prefs(context).edit().remove(KEY_JUNK_SIGNATURES).apply()
     }
 }
 
@@ -129,13 +215,22 @@ object NewsFilterRules {
         return tokens.all { haystack.contains(it) }
     }
 
-    /** Saved items that fit the News setup; followed stories stay visible. */
+    /**
+     * Saved items that fit the News setup; followed stories stay visible.
+     * Junk-bucket items are hidden (managed in News setup), auto-detected junk
+     * is hidden unless the user put it in Good/Review or followed it.
+     */
     fun visibleItems(items: List<NewsItem>, settings: NewsSettings, query: String = ""): List<NewsItem> {
         val allowedSources = settings.feedNames
         return items.filter { item ->
+            if (item.bucket == NewsNoiseFilter.BUCKET_JUNK) return@filter false
             val fitsSource = item.followed || item.source in allowedSources
             val fitsWords = item.followed || matchesKeywords(item.title, item.summary, settings.keywordsRaw)
-            fitsSource && fitsWords && matchesSearch(item, query)
+            val userApproved = item.bucket == NewsNoiseFilter.BUCKET_GOOD ||
+                item.bucket == NewsNoiseFilter.BUCKET_REVIEW
+            val fitsJunk = item.followed || userApproved ||
+                !NewsNoiseFilter.isJunk(item.title, settings, item.source)
+            fitsSource && fitsWords && fitsJunk && matchesSearch(item, query)
         }
     }
 }

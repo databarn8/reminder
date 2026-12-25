@@ -482,6 +482,7 @@ class MainActivity : ComponentActivity() {
 
                         composable("news_setup") {
                             NewsSetupScreen(
+                                viewModel = newsViewModel,
                                 onBack = { navController.popBackStack() },
                                 onHomeClick = { navController.popBackStack("reminder_list", false) }
                             )

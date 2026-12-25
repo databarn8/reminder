@@ -38,6 +38,18 @@ organised later without opening a browser.
   immediately; returning to News refreshes automatically. Unchecked kinds are
   hidden, while followed stories stay visible. News has no push alerts — it is
   an on-demand offline reader (tap refresh or open News to fetch).
+- **Junk filter + buckets**: **News → ⚙ News setup → Junk filter** is on by
+  default. Junk headlines (personal-finance advice letters like MarketWatch
+  Moneyist, "I'm… / My husband… / Should I…" columns, plus editable junk
+  words/phrases) are skipped before saving and existing auto-detected junk is
+  removed from the saved library. The tag icon on a headline opens the bucket
+  chooser: **Good**, **Review** and **Junk**. Good/Review get their own filter
+  chips and override the automatic filter; Junk hides the headline immediately,
+  learns a topic signature from its title so similar future headlines are
+  skipped, and stays in the **Junk bucket** list in News setup for restore or
+  permanent delete. The setup page also lets you turn junk filtering off, edit
+  phrases, toggle the first-person advice rule, clear learned patterns, and
+  shows how many junk headlines were filtered on the last refresh.
 - **Search saved news**: the magnifier in the News top bar opens a text search
   over every saved headline's title, summary and source (all words must match).
   Cancel closes it; zero-match states explain what is filtered.

@@ -11,6 +11,7 @@ import com.reminder.app.data.NewsItem
 import com.reminder.app.repository.NewsRepository
 import com.reminder.app.repository.RefreshReport
 import com.reminder.app.utils.NewsFilterRules
+import com.reminder.app.utils.NewsNoiseFilter
 import com.reminder.app.utils.NewsPrefs
 import com.reminder.app.utils.NewsSettings
 import kotlinx.coroutines.Job
@@ -36,6 +37,8 @@ class NewsViewModel(
     var message by mutableStateOf<String?>(null)
         private set
     var lastRefresh by mutableStateOf(0L)
+        private set
+    var lastSkippedJunk by mutableStateOf(0)
         private set
 
     private var clearJob: Job? = null
@@ -65,20 +68,25 @@ class NewsViewModel(
         refreshing = true
         viewModelScope.launch {
             val report: RefreshReport = runCatching {
-                repository.refresh(feeds, current.keywordsRaw)
+                repository.refresh(feeds, current.keywordsRaw, current)
             }.getOrElse { RefreshReport(0, feeds.map { it.name }) }
             lastRefresh = System.currentTimeMillis()
             refreshing = false
+            lastSkippedJunk = report.skippedJunk
             val added = report.added
             val failed = report.failedFeeds.size
             val total = feeds.size
+            val skipped = report.skippedJunk
             val words = NewsFilterRules.parseKeywords(current.keywordsRaw)
             message = when {
+                added > 0 && failed == 0 && skipped > 0 ->
+                    "$added new · $skipped junk skipped"
                 added > 0 && failed == 0 ->
                     if (added == 1) "1 new headline" else "$added new headlines"
                 added > 0 -> "$added new · $failed of $total feeds offline"
                 failed >= total -> "Offline — showing the saved library"
                 failed > 0 -> "No new headlines · $failed of $total feeds offline"
+                skipped > 0 -> "No new real headlines · $skipped junk skipped"
                 words.isNotEmpty() -> "No new headlines matching your words"
                 else -> "No new headlines"
             }
@@ -87,6 +95,39 @@ class NewsViewModel(
                 delay(3_500)
                 message = null
             }
+        }
+    }
+
+    /** Removes already-saved auto-detected junk (user buckets and followed stay). */
+    fun cleanupJunk() {
+        val current = NewsPrefs.load(appContext)
+        settings = current
+        viewModelScope.launch {
+            val removed = runCatching { repository.purgeAutoJunk(current) }.getOrDefault(0)
+            if (removed > 0) lastSkippedJunk = lastSkippedJunk + removed
+        }
+    }
+
+    /**
+     * Moves a headline into a bucket. Junk is hidden from News and teaches the
+     * junk filter a new pattern; moving out of Junk unlearns it.
+     */
+    fun setBucket(item: NewsItem, bucket: String) {
+        viewModelScope.launch {
+            when {
+                bucket == NewsNoiseFilter.BUCKET_JUNK ->
+                    NewsPrefs.addJunkSignature(appContext, item.title)
+                item.bucket == NewsNoiseFilter.BUCKET_JUNK ->
+                    NewsPrefs.removeJunkSignature(appContext, item.title)
+            }
+            repository.setBucket(item, bucket)
+            settings = NewsPrefs.load(appContext)
+        }
+    }
+
+    fun deleteJunkItem(item: NewsItem) {
+        viewModelScope.launch {
+            repository.deleteItem(item)
         }
     }
 

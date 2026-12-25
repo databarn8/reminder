@@ -2,8 +2,10 @@ package com.reminder.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -40,6 +43,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -65,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.reminder.app.data.NewsItem
 import com.reminder.app.utils.NewsFilterRules
+import com.reminder.app.utils.NewsNoiseFilter
 import com.reminder.app.viewmodel.NewsViewModel
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -72,7 +77,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private enum class NewsFilter { ALL, FOLLOWING }
+private enum class NewsFilter { ALL, GOOD, REVIEW, FOLLOWING }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,14 +97,20 @@ fun NewsScreen(
     var selectedId by remember { mutableStateOf<Int?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var bucketTarget by remember { mutableStateOf<NewsItem?>(null) }
 
     val setupVisible = remember(items, settings) {
         NewsFilterRules.visibleItems(items, settings)
     }
     val shown = remember(setupVisible, filter, query) {
         setupVisible.filter { item ->
-            (filter == NewsFilter.ALL || item.followed) &&
-                NewsFilterRules.matchesSearch(item, query)
+            val fitsBucket = when (filter) {
+                NewsFilter.ALL -> true
+                NewsFilter.GOOD -> item.bucket == NewsNoiseFilter.BUCKET_GOOD
+                NewsFilter.REVIEW -> item.bucket == NewsNoiseFilter.BUCKET_REVIEW
+                NewsFilter.FOLLOWING -> item.followed
+            }
+            fitsBucket && NewsFilterRules.matchesSearch(item, query)
         }
     }
     val grouped = remember(shown) {
@@ -111,9 +122,15 @@ fun NewsScreen(
     // First visit: fill the offline library automatically. On return from News
     // setup: reload the chosen kinds/words and refresh when they changed.
     LaunchedEffect(Unit) {
-        val changed = viewModel.syncSettings()
-        if ((items.isEmpty() || changed) && !viewModel.refreshing) {
+        val previous = viewModel.settings
+        viewModel.syncSettings()
+        val current = viewModel.settings
+        val needsFetch = current.feedIds != previous.feedIds ||
+            current.keywordsRaw.trim() != previous.keywordsRaw.trim()
+        if ((items.isEmpty() || needsFetch) && !viewModel.refreshing) {
             viewModel.refresh()
+        } else {
+            viewModel.cleanupJunk()
         }
     }
     LaunchedEffect(searchOpen) {
@@ -243,18 +260,31 @@ fun NewsScreen(
             }
 
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FilterChip(
                     selected = filter == NewsFilter.ALL,
                     onClick = { filter = NewsFilter.ALL },
-                    label = { Text("All") }
+                    label = { Text("All", fontSize = 12.sp) }
+                )
+                FilterChip(
+                    selected = filter == NewsFilter.GOOD,
+                    onClick = { filter = NewsFilter.GOOD },
+                    label = { Text("✓ Good", fontSize = 12.sp) }
+                )
+                FilterChip(
+                    selected = filter == NewsFilter.REVIEW,
+                    onClick = { filter = NewsFilter.REVIEW },
+                    label = { Text("◐ Review", fontSize = 12.sp) }
                 )
                 FilterChip(
                     selected = filter == NewsFilter.FOLLOWING,
                     onClick = { filter = NewsFilter.FOLLOWING },
-                    label = { Text("Following") }
+                    label = { Text("Following", fontSize = 12.sp) }
                 )
             }
 
@@ -276,6 +306,7 @@ fun NewsScreen(
                         append(" · refreshed $time")
                     }
                     if (!settings.isDefault) append(" · custom setup")
+                    if (viewModel.lastSkippedJunk > 0) append(" · ${viewModel.lastSkippedJunk} junk filtered")
                     if (hiddenBySetup > 0) append(" · $hiddenBySetup hidden")
                 },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
@@ -329,6 +360,18 @@ fun NewsScreen(
                             actionLabel = null,
                             onAction = {}
                         )
+                        filter == NewsFilter.GOOD -> EmptyNewsState(
+                            title = "No Good headlines yet",
+                            detail = "Tap the tag icon on a headline and choose Good to keep it here.",
+                            actionLabel = null,
+                            onAction = {}
+                        )
+                        filter == NewsFilter.REVIEW -> EmptyNewsState(
+                            title = "Nothing to review",
+                            detail = "Tap the tag icon on a headline and choose Review to put it here.",
+                            actionLabel = null,
+                            onAction = {}
+                        )
                         hiddenBySetup > 0 -> EmptyNewsState(
                             title = "No headlines match your News setup",
                             detail = "Change the kinds or words to bring saved headlines back.",
@@ -355,7 +398,8 @@ fun NewsScreen(
                                         viewModel.markRead(item)
                                     },
                                     onFollow = { viewModel.toggleFollow(item) },
-                                    onRemind = { onAddReminder(item) }
+                                    onRemind = { onAddReminder(item) },
+                                    onBucket = { bucketTarget = item }
                                 )
                             }
                         }
@@ -380,6 +424,74 @@ fun NewsScreen(
                 runCatching {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(current.link)))
                 }
+            }
+        )
+    }
+
+    bucketTarget?.let { item ->
+        val currentBucket = item.bucket
+        AlertDialog(
+            onDismissRequest = { bucketTarget = null },
+            title = { Text("Put headline in bucket", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        item.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "Good / Review keep it and let you filter. Junk removes it from News " +
+                            "and teaches the junk filter similar titles.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.setBucket(item, NewsNoiseFilter.BUCKET_GOOD)
+                            bucketTarget = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (currentBucket == NewsNoiseFilter.BUCKET_GOOD) "✓ Good (current)" else "✓ Good")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.setBucket(item, NewsNoiseFilter.BUCKET_REVIEW)
+                            bucketTarget = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (currentBucket == NewsNoiseFilter.BUCKET_REVIEW) "◐ Review (current)" else "◐ Review")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.setBucket(item, NewsNoiseFilter.BUCKET_JUNK)
+                            bucketTarget = null
+                            Toast.makeText(
+                                context,
+                                "Junk — removed from News and learned",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("✕ Junk — remove & learn", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (currentBucket.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                viewModel.setBucket(item, "")
+                                bucketTarget = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Clear bucket") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { bucketTarget = null }) { Text("Close") }
             }
         )
     }
@@ -434,7 +546,8 @@ private fun NewsRow(
     item: NewsItem,
     onOpen: () -> Unit,
     onFollow: () -> Unit,
-    onRemind: () -> Unit
+    onRemind: () -> Unit,
+    onBucket: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -475,6 +588,22 @@ private fun NewsRow(
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                IconButton(onClick = onBucket, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.Default.Label,
+                        contentDescription = when (item.bucket) {
+                            NewsNoiseFilter.BUCKET_GOOD -> "Bucket: Good"
+                            NewsNoiseFilter.BUCKET_REVIEW -> "Bucket: Review"
+                            NewsNoiseFilter.BUCKET_JUNK -> "Bucket: Junk"
+                            else -> "Put in bucket (Good, Review, Junk)"
+                        },
+                        tint = when (item.bucket) {
+                            NewsNoiseFilter.BUCKET_GOOD -> Color(0xFF2E7D32)
+                            NewsNoiseFilter.BUCKET_REVIEW -> Color(0xFFF9A825)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        }
+                    )
+                }
                 IconButton(onClick = onFollow, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Icons.Default.Star,

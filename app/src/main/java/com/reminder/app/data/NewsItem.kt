@@ -34,7 +34,9 @@ data class NewsItem(
     val fetchedAt: Long = System.currentTimeMillis(),
     val storyKey: String? = null,
     val followed: Boolean = false,
-    val read: Boolean = false
+    val read: Boolean = false,
+    /** User bucket: "", "GOOD", "REVIEW" or "JUNK" (junk hidden from News). */
+    val bucket: String = ""
 ) {
     val publishedDate: LocalDate
         get() = Instant.ofEpochMilli(publishedAt).atZone(ZoneId.systemDefault()).toLocalDate()
