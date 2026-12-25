@@ -21,6 +21,14 @@ object NewsSources {
         NewsFeed("bbc_uk", "BBC UK", "https://feeds.bbci.co.uk/news/uk/rss.xml", "UK"),
         NewsFeed("bbc_business", "BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml", "Business"),
         NewsFeed("npr_business", "NPR Business", "https://feeds.npr.org/1006/rss.xml", "Business"),
+        NewsFeed("mw_top", "MarketWatch Top Stories", "https://feeds.content.dowjones.io/public/rss/mw_topstories", "Markets & finance"),
+        NewsFeed("mw_bulletins", "MarketWatch Breaking News", "https://feeds.content.dowjones.io/public/rss/mw_bulletins", "Markets & finance"),
+        NewsFeed("cnbc_finance", "CNBC Finance", "https://www.cnbc.com/id/10000664/device/rss/rss.html", "Markets & finance"),
+        NewsFeed("cnbc_intl", "CNBC International", "https://www.cnbc.com/id/100727362/device/rss/rss.html", "Markets & finance"),
+        NewsFeed("bloomberg_markets", "Bloomberg Markets", "https://feeds.bloomberg.com/markets/news.rss", "Markets & finance"),
+        NewsFeed("nyt_business", "NYT Business", "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml", "Markets & finance"),
+        NewsFeed("investing_markets", "Investing.com Markets", "https://www.investing.com/rss/market_overview.rss", "Markets & finance"),
+        NewsFeed("economist_finance", "Economist Finance", "https://www.economist.com/finance-and-economics/rss.xml", "Markets & finance"),
         NewsFeed("bbc_tech", "BBC Technology", "https://feeds.bbci.co.uk/news/technology/rss.xml", "Technology"),
         NewsFeed("npr_tech", "NPR Technology", "https://feeds.npr.org/1019/rss.xml", "Technology"),
         NewsFeed("hn", "Hacker News", "https://hnrss.org/frontpage", "Technology"),
@@ -34,8 +42,8 @@ object NewsSources {
         NewsFeed("npr_arts", "NPR Arts & Culture", "https://feeds.npr.org/1008/rss.xml", "Entertainment & arts")
     )
 
-    /** Preserves the feeds that shipped before News setup existed. */
-    val defaultFeedIds: Set<String> = setOf("bbc_world", "npr_news", "hn")
+    /** Feeds enabled on a fresh install (MarketWatch included for finance news). */
+    val defaultFeedIds: Set<String> = setOf("bbc_world", "npr_news", "hn", "mw_top", "mw_bulletins")
 
     /** Topics in feed order, each with its feeds. */
     fun byTopic(): List<Pair<String, List<NewsFeed>>> =

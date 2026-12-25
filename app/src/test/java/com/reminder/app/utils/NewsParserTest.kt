@@ -81,6 +81,19 @@ class NewsParserTest {
         assertNotNull(RssParser.parseDate("Sun, 13 Dec 2026 17:28:54 -0500"))
         assertNotNull(RssParser.parseDate("2026-12-13T10:00:00Z"))
         assertNotNull(RssParser.parseDate("2026-12-13T10:00:00+01:00"))
+        assertEquals(
+            Instant.parse("2026-12-25T16:16:00Z").toEpochMilli(),
+            RssParser.parseDate("Dec 25, 2026 16:16 GMT")
+        )
+        assertEquals(
+            java.time.LocalDateTime.of(2026, 12, 25, 19, 46, 21)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            RssParser.parseDate("2026-12-25 19:46:21")
+        )
+        assertEquals(
+            Instant.parse("2026-12-25T16:40:00Z").toEpochMilli(),
+            RssParser.parseDate("Fri, 25 Dec 2026 16:40 GMT")
+        )
         assertNull(RssParser.parseDate("not a date"))
         assertNull(RssParser.parseDate(null))
     }

@@ -34,7 +34,10 @@ object RssParser {
         "EEE, dd MMM yyyy HH:mm:ss zzz",
         "EEE, d MMM yyyy HH:mm:ss Z",
         "dd MMM yyyy HH:mm:ss Z",
-        "EEE, dd MMM yyyy HH:mm Z"
+        "EEE, dd MMM yyyy HH:mm Z",
+        "EEE, dd MMM yyyy HH:mm zzz",
+        "MMM d, yyyy HH:mm:ss zzz",
+        "MMM d, yyyy HH:mm zzz"
     )
 
     fun parse(xml: String, fallbackSource: String): List<FeedItem> {
@@ -113,6 +116,12 @@ object RssParser {
         runCatching {
             return LocalDateTime.parse(value, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
                 .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+        for (pattern in listOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm")) {
+            runCatching {
+                return LocalDateTime.parse(value, DateTimeFormatter.ofPattern(pattern))
+                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }
         }
         return null
     }

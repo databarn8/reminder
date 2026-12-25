@@ -26,11 +26,20 @@ class NewsSetupTest {
     )
 
     @Test
-    fun `default setup keeps the original three feeds`() {
+    fun `default setup includes the original feeds plus MarketWatch`() {
         val settings = NewsSettings.fromStored(null, null)
-        assertEquals(setOf("BBC World", "NPR News", "Hacker News"), settings.feedNames)
+        assertEquals(
+            setOf(
+                "BBC World",
+                "NPR News",
+                "Hacker News",
+                "MarketWatch Top Stories",
+                "MarketWatch Breaking News"
+            ),
+            settings.feedNames
+        )
         assertTrue(settings.isDefault)
-        assertEquals(3, settings.feeds.size)
+        assertEquals(5, settings.feeds.size)
     }
 
     @Test
@@ -51,6 +60,7 @@ class NewsSetupTest {
                 "World & top stories",
                 "UK",
                 "Business",
+                "Markets & finance",
                 "Technology",
                 "Science & health",
                 "Sports",
@@ -60,6 +70,24 @@ class NewsSetupTest {
         )
         val tech = topics.first { it.first == "Technology" }.second.map { it.name }
         assertEquals(listOf("BBC Technology", "NPR Technology", "Hacker News"), tech)
+    }
+
+    @Test
+    fun `markets and finance includes MarketWatch and major world finance sources`() {
+        val finance = NewsSources.byTopic().first { it.first == "Markets & finance" }.second.map { it.name }
+        assertEquals(
+            listOf(
+                "MarketWatch Top Stories",
+                "MarketWatch Breaking News",
+                "CNBC Finance",
+                "CNBC International",
+                "Bloomberg Markets",
+                "NYT Business",
+                "Investing.com Markets",
+                "Economist Finance"
+            ),
+            finance
+        )
     }
 
     @Test
