@@ -21,6 +21,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onAlertSettingsClick: () -> Unit = {},
     onEmailSettingsClick: () -> Unit = {},
+    onEmailAlertsClick: () -> Unit = {},
     onBackupSettingsClick: () -> Unit = {},
     onHomeClick: () -> Unit = {}
 ) {
@@ -145,6 +146,45 @@ fun SettingsScreen(
                 }
             }
             
+            // Email Alerts (Yahoo Mail notifications) Card
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onEmailAlertsClick() },
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "Email Alerts",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "Email Alerts (Yahoo Mail)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Play a sound for mail from a chosen sender",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             // Backup Settings Card
             Card(
                 modifier = Modifier

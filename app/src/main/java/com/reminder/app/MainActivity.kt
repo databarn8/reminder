@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import com.reminder.app.ui.screens.CalendarScreen
 import com.reminder.app.ui.screens.ConfirmationScreen
 import com.reminder.app.ui.screens.EmailSettingsScreen
+import com.reminder.app.ui.screens.EmailAlertsScreen
 import com.reminder.app.ui.screens.InputScreen
 import com.reminder.app.ui.screens.ReminderListScreen
 import com.reminder.app.ui.screens.AlertSettingsScreenFixed
@@ -505,6 +506,13 @@ class MainActivity : ComponentActivity() {
                                 onBack = { navController.popBackStack() }
                             )
                         }
+
+                        composable("email_alerts") {
+                            EmailAlertsScreen(
+                                onBack = { navController.popBackStack() },
+                                onHomeClick = { navController.popBackStack("reminder_list", false) }
+                            )
+                        }
                         
                         composable("backup_settings") {
                             android.util.Log.d("BackupTest", "Backup settings screen navigated!")
@@ -525,6 +533,9 @@ class MainActivity : ComponentActivity() {
                                 onEmailSettingsClick = {
                                     android.util.Log.d("SettingsTest", "Navigating to email settings from settings screen!")
                                     navController.navigate("email_settings")
+                                },
+                                onEmailAlertsClick = {
+                                    navController.navigate("email_alerts")
                                 },
                                 onBackupSettingsClick = {
                                     android.util.Log.d("SettingsTest", "Navigating to backup settings from settings screen!")
