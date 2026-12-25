@@ -6,17 +6,17 @@ The Reminder app reads **Yahoo Mail app notifications** on the phone. It does **
 
 ## Auto reminder + notification style (v5.0)
 
-When a matching Yahoo Mail notification arrives and **Auto reminder — repeat every 5 min** is ON:
+When a matching Yahoo Mail notification arrives and **Auto reminder — 5 alerts, 5 min apart** is ON:
 
 - Reminder creates a task in category **`Yahoo Mail`**:
   - Content: `New email from ohis.test@gmail.com` + subject from the notification (technical notification noise removed).
-  - First alert is due **5 minutes later**, then repeats **every 5 minutes until STOP REPEATING**, dismissal/deletion/archive, or the toggle is turned off.
+  - Total **5 alerts**, 5 minutes apart: first due **5 minutes later**, then +10, +15, +20 and +25 minutes from the email (or until STOP REPEATING / dismissed/deleted/turned off).
 - The alert uses the selected **Alert sound** (`Strong`/`ALARM` by default) and the selected **flash color / size**.
 - **Alert style options** in Reminder → Settings → Email Alerts:
   - Colors: Yellow, Orange, Red, Green, Blue, Purple, Teal, Pink
   - Sizes: **Tiny**, **1/3 screen**, **Full screen**
   - **Preview alert style** button shows the chosen color/size without sound.
-- **Current phone choice:** flash color **Blue**, flash size **Tiny** (set on 2026-12-25).
+- **Default / current phone choice:** flash color **Blue**, flash size **Tiny** (fresh defaults also Blue + Tiny).
 - Turning OFF **Play sound for matching mail** or **Auto reminder** stops future alerts and cancels active Yahoo Mail reminder alarms.
 - **Stop active email reminder alarms** button cancels alarms for active `Yahoo Mail` reminders immediately.
 - `NotificationScheduler` repeat chain uses the standard reminder alarm pipeline; `STOP REPEATING` on the alert screen cancels the remaining repeats.
@@ -36,7 +36,7 @@ When a matching Yahoo Mail notification arrives and **Auto reminder — repeat e
 - **Notification access:** ON for
   `com.reminder.app/com.reminder.app.utils.YahooMailNotificationListener`
 - **Play sound for matching mail:** ON
-- **Auto reminder — repeat every 5 min:** ON
+- **Auto reminder — 5 alerts, 5 min apart:** ON
 - **Target sender:** `ohis.test@gmail.com, L Hockey` (aliases supported; comma/semicolon/newline separated; the first alias is shown in the reminder title)
 - **Sound:** `Strong`
 - **Flash color:** `Blue`
@@ -85,4 +85,4 @@ bash /home/pinetree/AI/refactor3/kiro/notify.sh "notification test N" "message b
 
 - **Diagnostic:** Reminder → Settings → Email Alerts → **Diagnostic** (shows last Yahoo notification text, `Target matched: YES/NO`, last alert time, count, and skip reason).
 
-Last verified with `notify.sh` test 7 (`ohis.test@gmail.com`) and an SMTP display-name test from `L Hockey <ohis.test@gmail.com>`: alias matched, alert count incremented, `Yahoo Mail` reminder created with subject `aistock: web display name test`, primary + repeat alarms scheduled. Test reminders were deleted after verification. Also live-verified Tiny/Blue and 1/3-screen/Green alert layouts and the in-app **Preview alert style** button.
+Last verified with `notify.sh` test 8: reminder #161 created with `repeatPattern {"alertRepeatIntervalMinutes":5,"alertRepeatCount":5}` and Blue/Tiny config; primary at +5 min and 4 repeats 5 min apart. Earlier `notify.sh` test 7 and SMTP display-name (`L Hockey`) tests verified sender matching and reminder creation. All test reminders were deleted/canceled afterward. Also live-verified Tiny/Blue and 1/3-screen/Green alert layouts and the in-app **Preview alert style** button.
