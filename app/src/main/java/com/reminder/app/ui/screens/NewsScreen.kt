@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -274,12 +275,12 @@ fun NewsScreen(
                 FilterChip(
                     selected = filter == NewsFilter.GOOD,
                     onClick = { filter = NewsFilter.GOOD },
-                    label = { Text("✓ Good", fontSize = 12.sp) }
+                    label = { Text("✓ Good", fontSize = 12.sp, color = Color(0xFF2E7D32)) }
                 )
                 FilterChip(
                     selected = filter == NewsFilter.REVIEW,
                     onClick = { filter = NewsFilter.REVIEW },
-                    label = { Text("◐ Review", fontSize = 12.sp) }
+                    label = { Text("◐ Review", fontSize = 12.sp, color = Color(0xFF757575)) }
                 )
                 FilterChip(
                     selected = filter == NewsFilter.FOLLOWING,
@@ -452,7 +453,11 @@ fun NewsScreen(
                             viewModel.setBucket(item, NewsNoiseFilter.BUCKET_GOOD)
                             bucketTarget = null
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF2E7D32),
+                            contentColor = Color.White
+                        )
                     ) {
                         Text(if (currentBucket == NewsNoiseFilter.BUCKET_GOOD) "✓ Good (current)" else "✓ Good")
                     }
@@ -463,7 +468,10 @@ fun NewsScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (currentBucket == NewsNoiseFilter.BUCKET_REVIEW) "◐ Review (current)" else "◐ Review")
+                        Text(
+                            if (currentBucket == NewsNoiseFilter.BUCKET_REVIEW) "◐ Review (current)" else "◐ Review",
+                            color = Color(0xFF757575)
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -599,7 +607,7 @@ private fun NewsRow(
                         },
                         tint = when (item.bucket) {
                             NewsNoiseFilter.BUCKET_GOOD -> Color(0xFF2E7D32)
-                            NewsNoiseFilter.BUCKET_REVIEW -> Color(0xFFF9A825)
+                            NewsNoiseFilter.BUCKET_REVIEW -> Color(0xFF757575)
                             else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                         }
                     )

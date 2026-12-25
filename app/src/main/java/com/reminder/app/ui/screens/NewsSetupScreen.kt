@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -426,14 +427,14 @@ fun NewsSetupScreen(
                                             Toast.makeText(context, "Restored to Good", Toast.LENGTH_SHORT).show()
                                         },
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                    ) { Text("Good", fontSize = 11.sp) }
+                                    ) { Text("Good", fontSize = 11.sp, color = Color(0xFF2E7D32)) }
                                     TextButton(
                                         onClick = {
                                             viewModel.setBucket(item, NewsNoiseFilter.BUCKET_REVIEW)
                                             Toast.makeText(context, "Moved to Review", Toast.LENGTH_SHORT).show()
                                         },
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                    ) { Text("Review", fontSize = 11.sp) }
+                                    ) { Text("Review", fontSize = 11.sp, color = Color(0xFF757575)) }
                                     TextButton(
                                         onClick = { viewModel.deleteJunkItem(item) },
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
