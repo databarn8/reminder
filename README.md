@@ -14,6 +14,7 @@ A complete Android reminder app with voice input, local storage, and notificatio
 - Smart voice processing
 - Email notifications
 - Screen flash notifications
+- Named alert setups (S1, S2, …): flash color/size, sound and vibration, selectable per reminder with a default when unset
 
 ## Requirements
 - Android Studio Arctic Fox or later
@@ -50,6 +51,27 @@ organised later without opening a browser.
   this story" in date order.
 - **No migration risk**: news has its own database file (`news_database`), so
   the reminders database and its schema are untouched.
+
+## Alert setups (S1, S2, …)
+
+- **Settings → Alert Settings** manages named setups **S1, S2, …**. Each setup
+  holds the full alert style: **Flash** on/off, flash **color** (Yellow,
+  Orange, Red, Green, Blue, Purple, Teal, Pink) and **size** (Tiny, 1/3 screen,
+  Full screen), plus vibration and sound (type, volume, times).
+- Setup chips switch which setup is being edited. **+ Add S#** copies the
+  selected setup's style, **Make default** marks one setup with ★, **Delete**
+  removes a setup (the last setup cannot be deleted; deleting the default moves
+  ★ to another setup).
+- Every reminder editor shows an **Alert Setup** chip row: **Default (S#)**
+  follows whatever setup is currently default, while picking **S1**, **S2**, …
+  pins that reminder to that setup (`reminders.alertSetupId`, DB v25). The
+  chosen/default setup is resolved when the alert fires, so edits and default
+  changes apply without rescheduling.
+- Fresh installs seed **S1 = Blue · Tiny** as the default. Existing reminders
+  with the old default `{}` config follow the default setup; legacy custom
+  per-reminder configs stay, and captured **Yahoo Mail** reminders keep their
+  own minimal email style. First-run migration adds the nullable column
+  without touching existing rows.
 
 ## Build
 ```bash

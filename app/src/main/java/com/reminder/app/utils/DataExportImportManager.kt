@@ -87,6 +87,7 @@ class DataExportImportManager(private val context: Context) {
                         put("voiceInput", reminder.voiceInput)
                         put("isProcessed", reminder.isProcessed)
                         put("alertConfig", reminder.alertConfig)
+                        put("alertSetupId", reminder.alertSetupId)
                         put("todoItems", reminder.todoItems)
                         put("linkedTodoId", reminder.linkedTodoId)
                         put("createdAt", reminder.createdAt)
@@ -159,6 +160,7 @@ class DataExportImportManager(private val context: Context) {
                         voiceInput = if (jsonObject.has("voiceInput")) jsonObject.optString("voiceInput") else null,
                         isProcessed = jsonObject.optBoolean("isProcessed", false),
                         alertConfig = if (jsonObject.has("alertConfig")) jsonObject.optString("alertConfig") else null,
+                        alertSetupId = if (jsonObject.has("alertSetupId") && !jsonObject.isNull("alertSetupId")) jsonObject.optString("alertSetupId") else null,
                         todoItems = if (jsonObject.has("todoItems")) jsonObject.optString("todoItems") else null,
                         linkedTodoId = if (jsonObject.has("linkedTodoId")) jsonObject.optString("linkedTodoId") else null,
                         createdAt = jsonObject.optLong("createdAt", System.currentTimeMillis())

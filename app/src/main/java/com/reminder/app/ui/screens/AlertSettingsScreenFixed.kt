@@ -1,39 +1,40 @@
 package com.reminder.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.draw.scale
 import com.reminder.app.data.AlertConfig
-import com.reminder.app.data.AlertLevel
-import com.reminder.app.data.AlertLevelConfig
-import com.reminder.app.data.AlertLevelOption
 import com.reminder.app.data.VibrationPattern
-import com.reminder.app.data.VibrationIntensity
-import com.reminder.app.data.SoundType
+import com.reminder.app.utils.AlertAppearance
+import com.reminder.app.utils.AlertSetup
+import com.reminder.app.utils.AlertSetups
+import com.reminder.app.utils.AlertSetupStore
+import com.reminder.app.utils.AlertSetupState
 import com.reminder.app.utils.MeetingModeManager
 import com.reminder.app.utils.ReminderSounds
 
+/**
+ * Alert Settings: named alert setups S1, S2, ... Each setup holds the full
+ * alert style (flash color/size, sound, vibration). One setup is the default;
+ * every reminder can pick a setup, otherwise the default is used.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlertSettingsScreenFixed(
@@ -41,30 +42,47 @@ fun AlertSettingsScreenFixed(
     onHomeClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var alertLevelConfig by remember { mutableStateOf(loadAlertLevelConfig(context)) }
-    var selectedLevel by remember { mutableStateOf(AlertLevel.LOW) }
+    var state by remember { mutableStateOf(AlertSetupStore.load(context)) }
+    var selectedId by remember { mutableStateOf(state.defaultId) }
     var showSaveConfirmation by remember { mutableStateOf(false) }
-    
-    // Meeting mode state
+
     val meetingModeManager = remember { MeetingModeManager.getInstance(context) }
     var meetingModeEnabled by remember { mutableStateOf(meetingModeManager.isMeetingModeEnabled()) }
-    
-    
+
+    val selected = state.find(selectedId) ?: state.defaultSetup
+
+    fun persist(newState: AlertSetupState, selectId: String? = selectedId) {
+        val normalized = AlertSetups.normalize(newState)
+        state = normalized
+        AlertSetupStore.save(context, normalized)
+        selectedId = normalized.find(selectId)?.id ?: normalized.defaultId
+        showSaveConfirmation = true
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Alert Settings") },
+                title = {
+                    Column {
+                        Text("Alert Settings")
+                        Text(
+                            "Setups S1, S2, …",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                },
                 navigationIcon = {
                     Row {
-                        // Home icon - first position
-                        IconButton(onClick = onHomeClick) {
+                        IconButton(onClick = onHomeClick, modifier = Modifier.size(40.dp)) {
                             Icon(
                                 Icons.Default.Home,
                                 contentDescription = "Home",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                        IconButton(onClick = onBack) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
                             Icon(
                                 imageVector = Icons.Default.ArrowBack,
                                 contentDescription = "Back"
@@ -76,13 +94,11 @@ fun AlertSettingsScreenFixed(
         }
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize()) {
-            // Show save confirmation
             if (showSaveConfirmation) {
-                LaunchedEffect(Unit) {
-                    kotlinx.coroutines.delay(2000) // Show for 2 seconds
+                LaunchedEffect(showSaveConfirmation) {
+                    kotlinx.coroutines.delay(1500)
                     showSaveConfirmation = false
                 }
-                
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -97,7 +113,7 @@ fun AlertSettingsScreenFixed(
                         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
                     ) {
                         Text(
-                            text = "✓ Alert settings saved successfully",
+                            text = "✓ Alert setup saved",
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -105,7 +121,7 @@ fun AlertSettingsScreenFixed(
                     }
                 }
             }
-            
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -123,144 +139,282 @@ fun AlertSettingsScreenFixed(
                         }
                     )
                 }
-                
                 item {
-                    Card {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(8.dp)
-                        ) {
-                            Text(
-                                text = "Alert Levels",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-                
-                item {
-                    AlertLevelSelector(
-                        selectedLevel = selectedLevel,
-                        alertLevelConfig = alertLevelConfig,
-                        onLevelSelected = { level ->
-                            selectedLevel = level
+                    AlertSetupSelectorCard(
+                        state = state,
+                        selectedId = selected.id,
+                        onSelect = { selectedId = it },
+                        onAdd = {
+                            val next = AlertSetups.addSetup(state, copyFromId = selected.id)
+                            persist(next, next.setups.last().id)
+                        },
+                        onMakeDefault = {
+                            persist(AlertSetups.setDefault(state, selected.id), selected.id)
+                        },
+                        onDelete = {
+                            val next = AlertSetups.deleteSetup(state, selected.id)
+                            persist(next, next.defaultId)
                         }
                     )
                 }
-                
                 item {
-                    AlertLevelConfiguration(
-                        alertLevel = selectedLevel,
-                        alertLevelConfig = alertLevelConfig,
+                    AlertSetupConfigurationCard(
+                        setup = selected,
+                        isDefault = selected.id == state.defaultId,
                         onConfigChanged = { newConfig ->
-                            alertLevelConfig = updateAlertLevelConfig(alertLevelConfig, selectedLevel, newConfig)
-                            saveAlertLevelConfig(context, alertLevelConfig)
-                            showSaveConfirmation = true
+                            persist(AlertSetups.updateConfig(state, selected.id, newConfig), selected.id)
                         }
                     )
                 }
-                
+                item {
+                    Text(
+                        text = "Every reminder has an “Alert setup” selector. " +
+                            "“Default” uses ${state.defaultSetup.name}; pick S1, S2, … to use a specific setup. " +
+                            "Changes apply to future alerts immediately.",
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AlertLevelSelector(
-    selectedLevel: AlertLevel,
-    alertLevelConfig: AlertLevelConfig,
-    onLevelSelected: (AlertLevel) -> Unit
+private fun AlertSetupSelectorCard(
+    state: AlertSetupState,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    onAdd: () -> Unit,
+    onMakeDefault: () -> Unit,
+    onDelete: () -> Unit
 ) {
     Card {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "Select Alert Level",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                text = "Alert setups",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            
-            Column(Modifier.selectableGroup()) {
-                // Built-in alert levels - LOW, HIGH, URGENT in one line
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    listOf(AlertLevel.LOW, AlertLevel.HIGH, AlertLevel.URGENT).forEach { level ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .selectable(
-                                    selected = selectedLevel == level,
-                                    onClick = { onLevelSelected(level) },
-                                    role = Role.RadioButton
-                                )
-                                .padding(4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            RadioButton(
-                                selected = selectedLevel == level,
-                                onClick = null,
-                                modifier = Modifier.scale(0.8f)
-                            )
+            Text(
+                text = "One setup = flash color & size, sound, vibration. " +
+                    "Pick one below to edit. Reminders that do not pick a setup use the default (★).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                state.setups.forEach { setup ->
+                    FilterChip(
+                        selected = setup.id == selectedId,
+                        onClick = { onSelect(setup.id) },
+                        label = {
                             Text(
-                                text = when (level) {
-                                    AlertLevel.LOW -> "Low"
-                                    AlertLevel.HIGH -> "High"
-                                    AlertLevel.URGENT -> "Urgent"
-                                    else -> level.name
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 10.sp
+                                if (setup.id == state.defaultId) "${setup.name} ★" else setup.name,
+                                fontSize = 12.sp
                             )
                         }
-                    }
+                    )
                 }
+            }
+            Text(
+                text = "Default: ${state.defaultSetup.name} · ${configSummary(state.defaultSetup.config)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onAdd,
+                    modifier = Modifier.weight(1f).height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                ) { Text("+ Add ${AlertSetups.nextName(state.setups)}", fontSize = 11.sp, maxLines = 1) }
+                OutlinedButton(
+                    onClick = onMakeDefault,
+                    enabled = selectedId != state.defaultId,
+                    modifier = Modifier.weight(1f).height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                ) { Text("Make default", fontSize = 11.sp, maxLines = 1) }
+                OutlinedButton(
+                    onClick = onDelete,
+                    enabled = state.setups.size > 1,
+                    modifier = Modifier.weight(1f).height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                ) { Text("Delete", fontSize = 11.sp, maxLines = 1) }
             }
         }
     }
 }
 
+private fun configSummary(config: AlertConfig): String {
+    val color = AlertAppearance.colors.firstOrNull {
+        it.key.equals(config.flashColor, ignoreCase = true)
+    }?.label ?: AlertAppearance.colors.first { it.key == AlertAppearance.normalizeColorKey(config.flashColor) }.label
+    val size = AlertAppearance.sizes.firstOrNull {
+        it.key == AlertAppearance.normalizeSize(config.flashSize)
+    }?.label ?: "Full screen"
+    val flash = if (config.flashEnabled) "$color · $size" else "off"
+    val sound = if (config.sound.enabled) {
+        ReminderSounds.choices().firstOrNull { it.type == config.sound.type }?.label ?: config.sound.type.name
+    } else "off"
+    return "Flash $flash · Sound $sound"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AlertLevelConfiguration(
-    alertLevel: AlertLevel,
-    alertLevelConfig: AlertLevelConfig,
+private fun AlertSetupConfigurationCard(
+    setup: AlertSetup,
+    isDefault: Boolean,
     onConfigChanged: (AlertConfig) -> Unit
 ) {
     val context = LocalContext.current
-    val alertConfig = getAlertConfigForLevel(alertLevelConfig, alertLevel)
-    
+    val alertConfig = setup.config
+
     Card {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "Configuration for ${alertLevel.name.lowercase().replaceFirstChar { it.uppercase() }} level",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            
-            // Vibration Settings Card
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Configuration for ${setup.name}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (isDefault) {
+                    Text(
+                        text = "DEFAULT",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            // Flashing style: color, size, on/off
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(12.dp)
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Flash",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Switch(
+                            checked = alertConfig.flashEnabled,
+                            onCheckedChange = {
+                                onConfigChanged(alertConfig.copy(flashEnabled = it))
+                            },
+                            modifier = Modifier.scale(0.8f)
+                        )
+                    }
+                    if (alertConfig.flashEnabled) {
+                        Text(
+                            text = "Flash color",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val currentColorKey = AlertAppearance.normalizeColorKey(alertConfig.flashColor)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AlertAppearance.colors.forEach { option ->
+                                FilterChip(
+                                    selected = currentColorKey == option.key,
+                                    onClick = {
+                                        onConfigChanged(alertConfig.copy(flashColor = option.key))
+                                    },
+                                    label = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(12.dp)
+                                                    .background(option.color, CircleShape)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(option.label, fontSize = 12.sp)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Flash size",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val currentSizeKey = AlertAppearance.normalizeSize(alertConfig.flashSize)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AlertAppearance.sizes.forEach { option ->
+                                FilterChip(
+                                    selected = currentSizeKey == option.key,
+                                    onClick = {
+                                        onConfigChanged(alertConfig.copy(flashSize = option.key))
+                                    },
+                                    label = { Text(option.label, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Flash: ${configSummary(alertConfig).removePrefix("Flash ").substringBefore(" · Sound")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = "Flash is off for this setup — sound/vibration only.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Vibration Settings Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -268,80 +422,77 @@ fun AlertLevelConfiguration(
                     ) {
                         Text(
                             text = "Vibration",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
                         Switch(
                             checked = alertConfig.vibration.enabled,
                             onCheckedChange = {
-                                val newConfig = alertConfig.copy(
-                                    vibration = alertConfig.vibration.copy(enabled = it)
+                                onConfigChanged(
+                                    alertConfig.copy(
+                                        vibration = alertConfig.vibration.copy(enabled = it)
+                                    )
                                 )
-                                onConfigChanged(newConfig)
                             },
                             modifier = Modifier.scale(0.8f)
                         )
                     }
-                    
                     if (alertConfig.vibration.enabled) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        
-                        // Pattern Selection
                         Text(
                             text = "Pattern",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            VibrationPattern.values().filter { it != VibrationPattern.CUSTOM && it != VibrationPattern.PULSE }.forEach { pattern ->
-                                Row(
-                                    modifier = Modifier
-                                        .selectable(
+                            VibrationPattern.values()
+                                .filter { it != VibrationPattern.CUSTOM && it != VibrationPattern.PULSE }
+                                .forEach { pattern ->
+                                    Row(
+                                        modifier = Modifier.selectable(
                                             selected = alertConfig.vibration.pattern == pattern,
                                             onClick = {
-                                                val newConfig = alertConfig.copy(
-                                                    vibration = alertConfig.vibration.copy(pattern = pattern)
+                                                onConfigChanged(
+                                                    alertConfig.copy(
+                                                        vibration = alertConfig.vibration.copy(pattern = pattern)
+                                                    )
                                                 )
-                                                onConfigChanged(newConfig)
                                             }
                                         ),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = alertConfig.vibration.pattern == pattern,
-                                        onClick = null
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = pattern.name.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontSize = 9.sp
-                                    )
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = alertConfig.vibration.pattern == pattern,
+                                            onClick = null,
+                                            modifier = Modifier.scale(0.75f)
+                                        )
+                                        Text(
+                                            text = pattern.name.replace("_", " ")
+                                                .lowercase()
+                                                .replaceFirstChar { it.uppercase() },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontSize = 9.sp
+                                        )
+                                    }
                                 }
-                            }
                         }
-                        
                     }
                 }
             }
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
+
             // Sound Settings Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp)
-                ) {
+                Column(modifier = Modifier.padding(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -349,25 +500,21 @@ fun AlertLevelConfiguration(
                     ) {
                         Text(
                             text = "Sound",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
                         Switch(
                             checked = alertConfig.sound.enabled,
                             onCheckedChange = {
-                                val newConfig = alertConfig.copy(
-                                    sound = alertConfig.sound.copy(enabled = it)
+                                onConfigChanged(
+                                    alertConfig.copy(sound = alertConfig.sound.copy(enabled = it))
                                 )
-                                onConfigChanged(newConfig)
                             },
                             modifier = Modifier.scale(0.8f)
                         )
                     }
-                    
                     if (alertConfig.sound.enabled) {
                         Spacer(modifier = Modifier.height(6.dp))
-                        
-                        // Sound Type Selection
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -400,10 +547,11 @@ fun AlertLevelConfiguration(
                                             .selectable(
                                                 selected = alertConfig.sound.type == choice.type,
                                                 onClick = {
-                                                    val newConfig = alertConfig.copy(
-                                                        sound = alertConfig.sound.copy(type = choice.type)
+                                                    onConfigChanged(
+                                                        alertConfig.copy(
+                                                            sound = alertConfig.sound.copy(type = choice.type)
+                                                        )
                                                     )
-                                                    onConfigChanged(newConfig)
                                                     ReminderSounds.playPreview(
                                                         context,
                                                         choice.type,
@@ -428,18 +576,14 @@ fun AlertLevelConfiguration(
                                 }
                             }
                         }
-                        
+
                         Spacer(modifier = Modifier.height(6.dp))
-                        
-                        // Sound Times Control
                         Text(
                             text = "Sound Times: ${alertConfig.sound.repeatCount}x",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        
-                        Spacer(modifier = Modifier.height(8.dp))
-                        
+                        Spacer(modifier = Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -448,10 +592,13 @@ fun AlertLevelConfiguration(
                             Button(
                                 onClick = {
                                     if (alertConfig.sound.repeatCount > 1) {
-                                        val newConfig = alertConfig.copy(
-                                            sound = alertConfig.sound.copy(repeatCount = alertConfig.sound.repeatCount - 1)
+                                        onConfigChanged(
+                                            alertConfig.copy(
+                                                sound = alertConfig.sound.copy(
+                                                    repeatCount = alertConfig.sound.repeatCount - 1
+                                                )
+                                            )
                                         )
-                                        onConfigChanged(newConfig)
                                     }
                                 },
                                 modifier = Modifier.size(40.dp),
@@ -459,23 +606,22 @@ fun AlertLevelConfiguration(
                                     containerColor = MaterialTheme.colorScheme.error,
                                     contentColor = MaterialTheme.colorScheme.onError
                                 )
-                            ) {
-                                Text("-", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            }
-                            
+                            ) { Text("-", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
                             Text(
                                 text = "${alertConfig.sound.repeatCount}x",
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
-                            
                             Button(
                                 onClick = {
                                     if (alertConfig.sound.repeatCount < 10) {
-                                        val newConfig = alertConfig.copy(
-                                            sound = alertConfig.sound.copy(repeatCount = alertConfig.sound.repeatCount + 1)
+                                        onConfigChanged(
+                                            alertConfig.copy(
+                                                sound = alertConfig.sound.copy(
+                                                    repeatCount = alertConfig.sound.repeatCount + 1
+                                                )
+                                            )
                                         )
-                                        onConfigChanged(newConfig)
                                     }
                                 },
                                 modifier = Modifier.size(40.dp),
@@ -483,22 +629,14 @@ fun AlertLevelConfiguration(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 )
-                            ) {
-                                Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            }
+                            ) { Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
                         }
-                        
-                        Spacer(modifier = Modifier.height(8.dp))
-                        
                         Text(
                             text = "Control how many times alert sounds play (1-10 times)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        
                         Spacer(modifier = Modifier.height(6.dp))
-                        
-                        // Volume Slider
                         Text(
                             text = "Volume: ${(alertConfig.sound.volume * 100).toInt()}%",
                             style = MaterialTheme.typography.bodySmall,
@@ -507,10 +645,9 @@ fun AlertLevelConfiguration(
                         Slider(
                             value = alertConfig.sound.volume,
                             onValueChange = {
-                                val newConfig = alertConfig.copy(
-                                    sound = alertConfig.sound.copy(volume = it)
+                                onConfigChanged(
+                                    alertConfig.copy(sound = alertConfig.sound.copy(volume = it))
                                 )
-                                onConfigChanged(newConfig)
                             },
                             valueRange = 0f..1f,
                             steps = 9
@@ -518,36 +655,7 @@ fun AlertLevelConfiguration(
                     }
                 }
             }
-            
         }
-    }
-}
-
-
-// Helper functions for persistence
-private fun loadAlertLevelConfig(context: android.content.Context): AlertLevelConfig {
-    return try {
-        val prefs = context.getSharedPreferences("alert_level_config", android.content.Context.MODE_PRIVATE)
-        val json = prefs.getString("alert_level_config", null)
-        if (json != null) {
-            AlertLevelConfig.Companion.fromJson(json)
-        } else {
-            AlertLevelConfig() // Default
-        }
-    } catch (e: Exception) {
-        android.util.Log.e("AlertSettingsScreen", "Error loading alert level config: ${e.message}")
-        AlertLevelConfig() // Default if parsing fails
-    }
-}
-
-private fun saveAlertLevelConfig(context: android.content.Context, config: AlertLevelConfig) {
-    try {
-        val prefs = context.getSharedPreferences("alert_level_config", android.content.Context.MODE_PRIVATE)
-        prefs.edit()
-            .putString("alert_level_config", AlertLevelConfig.Companion.toJson(config))
-            .apply()
-    } catch (e: Exception) {
-        android.util.Log.e("AlertSettingsScreen", "Error saving alert level config: ${e.message}")
     }
 }
 
@@ -567,14 +675,13 @@ fun MeetingModeSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.MeetingRoom,
                         contentDescription = "Meeting Mode",
                         modifier = Modifier.size(20.dp),
-                        tint = if (meetingModeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (meetingModeEnabled) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -589,52 +696,12 @@ fun MeetingModeSection(
                     modifier = Modifier.scale(0.8f)
                 )
             }
-            
             Spacer(modifier = Modifier.height(8.dp))
-            
             Text(
                 text = "When in meeting mode: only vibration works, no flash or sound. In normal mode: flash and sound work.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            
-            Spacer(modifier = Modifier.height(8.dp))
-            
-            Text(
-                text = "Configure individual sound duration for each alert level below",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
-    }
-}
-
-private fun getAlertConfigForLevel(levelConfig: AlertLevelConfig, level: AlertLevel): AlertConfig {
-    return try {
-        when (level) {
-            AlertLevel.LOW -> levelConfig.lowLevel
-            AlertLevel.HIGH -> levelConfig.highLevel
-            AlertLevel.URGENT -> levelConfig.urgentLevel
-        }
-    } catch (e: Exception) {
-        android.util.Log.e("AlertSettingsScreen", "Error getting alert config for level $level: ${e.message}")
-        AlertConfig.Companion.getLowLevelDefaults() // Fallback to low defaults
-    }
-}
-
-private fun updateAlertLevelConfig(
-    levelConfig: AlertLevelConfig,
-    level: AlertLevel,
-    newConfig: AlertConfig
-): AlertLevelConfig {
-    return try {
-        when (level) {
-            AlertLevel.LOW -> levelConfig.copy(lowLevel = newConfig)
-            AlertLevel.HIGH -> levelConfig.copy(highLevel = newConfig)
-            AlertLevel.URGENT -> levelConfig.copy(urgentLevel = newConfig)
-        }
-    } catch (e: Exception) {
-        android.util.Log.e("AlertSettingsScreen", "Error updating alert level config for $level: ${e.message}")
-        levelConfig // Return original config if update fails
     }
 }

@@ -702,6 +702,7 @@ class CloudBackupManager(private val context: Context) {
                 put("triggerPoints", reminder.triggerPoints)
                 put("repeatPattern", reminder.repeatPattern)
                 put("alertConfig", reminder.alertConfig)
+                put("alertSetupId", reminder.alertSetupId)
                 put("todoItems", reminder.todoItems)
                 put("linkedTodoId", reminder.linkedTodoId)
                 put("alertLevel", reminder.alertLevel)
@@ -796,6 +797,7 @@ class CloudBackupManager(private val context: Context) {
                 triggerPoints = if (jsonObject.has("triggerPoints")) jsonObject.optString("triggerPoints") else null,
                 repeatPattern = if (jsonObject.has("repeatPattern")) jsonObject.optString("repeatPattern") else null,
                 alertConfig = if (jsonObject.has("alertConfig")) jsonObject.optString("alertConfig") else null,
+                alertSetupId = if (jsonObject.has("alertSetupId") && !jsonObject.isNull("alertSetupId")) jsonObject.optString("alertSetupId") else null,
                 todoItems = if (jsonObject.has("todoItems")) jsonObject.optString("todoItems") else null,
                 linkedTodoId = if (jsonObject.has("linkedTodoId")) jsonObject.optString("linkedTodoId") else null,
                 alertLevel = jsonObject.optString("alertLevel", "LOW"),

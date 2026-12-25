@@ -41,8 +41,19 @@ class NotificationScheduler : BroadcastReceiver() {
         val repeatIntervalMin = intent.getIntExtra(EXTRA_REPEAT_INTERVAL_MIN, 0)
         val repeatEndless = intent.getBooleanExtra(EXTRA_REPEAT_ENDLESS, false)
         val repeatScheduledAt = intent.getLongExtra(EXTRA_REPEAT_SCHEDULED_AT, 0L)
-        val alertConfigJson = intent.getStringExtra(EXTRA_ALERT_CONFIG) ?: ""
+        val alertConfigExtra = intent.getStringExtra(EXTRA_ALERT_CONFIG) ?: ""
         val isTodoDeadline = intent.getBooleanExtra(EXTRA_TODO_DEADLINE, false)
+        val earlyReminder = reminderJson?.let { runCatching { parseReminderFromJson(it) }.getOrNull() }
+        val reminderHasSetupMetadata = reminderJson?.let { raw ->
+            runCatching { JSONObject(raw).optInt("v", 0) >= 2 }.getOrDefault(false)
+        } ?: false
+        // Resolve at fire time so setup edits and the current default apply
+        // without rescheduling alarms.
+        val alertConfigJson = if (earlyReminder != null && reminderHasSetupMetadata) {
+            AlertSetupStore.configJsonFor(context, earlyReminder)
+        } else {
+            alertConfigExtra
+        }
         val alertConfig = alertConfigJson
             .takeIf { it.isNotBlank() }
             ?.let { AlertConfig.fromJson(it) }
@@ -123,7 +134,7 @@ class NotificationScheduler : BroadcastReceiver() {
         }
         
         // Launch alarm activity for immediate alerts
-        val reminder = reminderJson?.let { parseReminderFromJson(it) }
+        val reminder = earlyReminder
         val capturedTab = if (reminder?.isCaptured == true) capturedTabFor(reminder.category) else null
         launchAlarmActivity(context, displayTitle, content, reminderId, reminder, repeatIndex, repeatTotal, repeatIntervalMin, alertConfigJson, capturedTab)
         
@@ -247,7 +258,7 @@ class NotificationScheduler : BroadcastReceiver() {
                         putExtra(EXTRA_ENABLE_FLASH, triggerPoint.enableFlash)
                         putExtra(EXTRA_ENABLE_SOUND, triggerPoint.enableSound)
                         putExtra(EXTRA_ENABLE_VIBRATION, triggerPoint.enableVibration)
-                        putExtra(EXTRA_ALERT_CONFIG, reminder.alertConfig ?: "")
+                        putExtra(EXTRA_ALERT_CONFIG, AlertSetupStore.configJsonFor(context, reminder))
                         putExtra(EXTRA_REPEAT_INDEX, 0)
                         putExtra(
                             EXTRA_REPEAT_TOTAL,
@@ -373,7 +384,7 @@ class NotificationScheduler : BroadcastReceiver() {
                 if (firstRepeat > now) {
                     scheduleRepeatAlarm(
                         context, reminder.id, reminder.content, reminder.content,
-                        reminderJson, firstRepeat, 1, -1, intervalMinutes, reminder.alertConfig ?: ""
+                        reminderJson, firstRepeat, 1, -1, intervalMinutes, AlertSetupStore.configJsonFor(context, reminder)
                     )
                 }
                 return
@@ -386,7 +397,7 @@ class NotificationScheduler : BroadcastReceiver() {
                     context, reminder.id, reminder.content, reminder.content, reminderJson,
                     triggerTime, index,
                     count.coerceAtMost(ReminderDateUtils.MAX_ALERT_REPEATS),
-                    intervalMinutes, reminder.alertConfig ?: ""
+                    intervalMinutes, AlertSetupStore.configJsonFor(context, reminder)
                 )
             }
         }
@@ -491,7 +502,7 @@ class NotificationScheduler : BroadcastReceiver() {
                     putExtra(EXTRA_ENABLE_FLASH, true)
                     putExtra(EXTRA_ENABLE_SOUND, true)
                     putExtra(EXTRA_ENABLE_VIBRATION, true)
-                    putExtra(EXTRA_ALERT_CONFIG, reminder.alertConfig ?: "")
+                    putExtra(EXTRA_ALERT_CONFIG, AlertSetupStore.configJsonFor(context, reminder))
                     putExtra(EXTRA_LEAD_UP_DAYS, daysBefore)
                 }
 
@@ -556,7 +567,7 @@ class NotificationScheduler : BroadcastReceiver() {
                     putExtra(EXTRA_ENABLE_FLASH, true)
                     putExtra(EXTRA_ENABLE_SOUND, true)
                     putExtra(EXTRA_ENABLE_VIBRATION, true)
-                    putExtra(EXTRA_ALERT_CONFIG, reminder.alertConfig ?: "")
+                    putExtra(EXTRA_ALERT_CONFIG, AlertSetupStore.configJsonFor(context, reminder))
                     putExtra(EXTRA_TODO_DEADLINE, true)
                 }
                 val pendingIntent = PendingIntent.getBroadcast(
@@ -967,6 +978,9 @@ class NotificationScheduler : BroadcastReceiver() {
         private fun reminderToJson(reminder: Reminder): String {
             return try {
                 JSONObject().apply {
+                    // v2: carries the fields needed to resolve the live alert
+                    // setup at fire time (alertSetupId / alertConfig / captured).
+                    put("v", 2)
                     put("id", reminder.id)
                     put("content", reminder.content)
                     put("category", reminder.category)
@@ -978,6 +992,9 @@ class NotificationScheduler : BroadcastReceiver() {
                     put("repeatInterval", reminder.repeatInterval)
                     put("alertLevel", reminder.alertLevel)
                     put("createdAt", reminder.createdAt)
+                    put("isCaptured", reminder.isCaptured)
+                    put("alertSetupId", reminder.alertSetupId ?: "")
+                    put("alertConfig", reminder.alertConfig ?: "")
                 }.toString()
             } catch (e: JSONException) {
                 ""
@@ -1057,7 +1074,10 @@ class NotificationScheduler : BroadcastReceiver() {
                     repeatType = jsonObject.getString("repeatType"),
                     repeatInterval = jsonObject.getInt("repeatInterval"),
                     alertLevel = jsonObject.optString("alertLevel", "LOW"),
-                    createdAt = jsonObject.getLong("createdAt")
+                    createdAt = jsonObject.getLong("createdAt"),
+                    isCaptured = jsonObject.optBoolean("isCaptured", false),
+                    alertSetupId = jsonObject.optString("alertSetupId", "").takeIf { it.isNotBlank() },
+                    alertConfig = jsonObject.optString("alertConfig", "").takeIf { it.isNotBlank() }
                 )
             } catch (e: JSONException) {
                 throw IllegalArgumentException("Invalid reminder JSON format", e)

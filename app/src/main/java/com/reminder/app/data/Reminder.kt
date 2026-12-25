@@ -36,7 +36,9 @@ data class Reminder(
     val completionNotes: String? = null,  // Optional notes about completion
     val todoItems: String? = null,         // Legacy checklist JSON (migrated to todo_items)
     val linkedTodoId: String? = null,      // Link to the todo_items row that created this reminder
-    @ColumnInfo(defaultValue = "0") val isCaptured: Boolean = false // Email / photo-OCR item: shown on Captured page, not main list
+    @ColumnInfo(defaultValue = "0") val isCaptured: Boolean = false, // Email / photo-OCR item: shown on Captured page, not main list
+    /** Chosen alert setup id (e.g. "S1"); null = use the default setup. */
+    val alertSetupId: String? = null
 ) {
     fun getTriggerPointsList(): List<TriggerPoint> {
         return try {

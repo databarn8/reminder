@@ -2,6 +2,7 @@ package com.reminder.app.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -71,6 +72,10 @@ import com.reminder.app.utils.MapLauncher
 import com.reminder.app.utils.DatePreset
 import com.reminder.app.utils.ReminderDateUtils
 import com.reminder.app.utils.ReminderSounds
+import com.reminder.app.utils.AlertAppearance
+import com.reminder.app.utils.AlertSetupStore
+import com.reminder.app.utils.AlertSetups
+import com.reminder.app.utils.AlertSetupState
 import com.reminder.app.utils.VoiceDateTimeParser
 import com.reminder.app.viewmodel.ReminderViewModel
 import com.reminder.app.MainActivity
@@ -1287,6 +1292,14 @@ fun InputScreen(
     var alertConfig by remember { mutableStateOf(AlertConfig()) }
     var repeatPattern by remember { mutableStateOf(RepeatPattern()) }
     var alertLevel by remember { mutableStateOf(AlertLevel.LOW) }
+    // Named alert setup chosen for this reminder (null = default setup)
+    var alertSetupId by remember { mutableStateOf<String?>(null) }
+    var alertSetupState by remember { mutableStateOf(AlertSetupStore.load(context)) }
+    LaunchedEffect(showAlertSettings) {
+        if (!showAlertSettings) {
+            alertSetupState = AlertSetupStore.load(context)
+        }
+    }
     // Preserves the link when editing a reminder auto-created from the To-do list
     var linkedTodoId by remember { mutableStateOf<String?>(null) }
 
@@ -1401,6 +1414,7 @@ fun InputScreen(
                         whenDay = reminder.whenDay ?: ""
                         whenTime = reminder.whenTime ?: ""
                         alertConfig = reminder.getAlertConfigData()
+                        alertSetupId = reminder.alertSetupId
                         linkedTodoId = reminder.linkedTodoId
                         repeatPattern = reminder.getRepeatPatternData()
                         leadUpDays = reminder.getRepeatPatternData().leadUpDays
@@ -1514,6 +1528,7 @@ fun InputScreen(
                         whenDay = freshReminder.whenDay ?: ""
                         whenTime = freshReminder.whenTime ?: ""
                         alertConfig = freshReminder.getAlertConfigData()
+                        alertSetupId = freshReminder.alertSetupId
                         linkedTodoId = freshReminder.linkedTodoId
                         repeatPattern = freshReminder.getRepeatPatternData()
                         leadUpDays = freshReminder.getRepeatPatternData().leadUpDays
@@ -1697,11 +1712,7 @@ fun InputScreen(
                                 
                                 // Store the selected trigger point in the reminder (will be used in notification scheduling)
                                 
-                                // Use new alert configuration and repeat pattern
-                                val alertConfigJson = kotlinx.serialization.json.Json.encodeToString(
-                                    AlertConfig.serializer(),
-                                    alertConfig
-                                )
+                                // Alert style comes from the chosen Alert Setup (or the default setup).
                                 val repeatPatternJson = kotlinx.serialization.json.Json.encodeToString(
                                     RepeatPattern.serializer(),
                                     repeatPattern.copy(leadUpDays = leadUpDays)
@@ -1731,7 +1742,8 @@ fun InputScreen(
                                     voiceInput = content,
                                     isProcessed = true,
                                     triggerPoints = triggerPointsJson, // Store the selected trigger point
-                                    alertConfig = alertConfigJson,
+                                    alertConfig = null,
+                                    alertSetupId = alertSetupId,
                                     repeatPattern = repeatPatternJson,
                                     alertLevel = alertLevel.name,
                                     linkedTodoId = linkedTodoId
@@ -1868,6 +1880,77 @@ fun InputScreen(
             }
         }
         
+        // Named alert setup selector: S1, S2, ... or Default
+        val chosenSetup = alertSetupId?.let { alertSetupState.find(it) }
+        val effectiveSetup = chosenSetup ?: alertSetupState.defaultSetup
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp)
+            ) {
+                Text(
+                    text = "🎨 Alert Setup",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = alertSetupId == null,
+                        onClick = { alertSetupId = null },
+                        label = { Text("Default (${alertSetupState.defaultSetup.name})", fontSize = 11.sp) }
+                    )
+                    alertSetupState.setups.forEach { setup ->
+                        FilterChip(
+                            selected = alertSetupId == setup.id,
+                            onClick = { alertSetupId = setup.id },
+                            label = {
+                                Text(
+                                    if (setup.id == alertSetupState.defaultId) "${setup.name} ★" else setup.name,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = { showAlertSettings = true },
+                        label = { Text("Edit ⚙", fontSize = 11.sp) }
+                    )
+                }
+                val setupFlashColor = AlertAppearance.colors.firstOrNull {
+                    it.key.equals(effectiveSetup.config.flashColor, ignoreCase = true)
+                }?.label ?: AlertAppearance.colors.first {
+                    it.key == AlertAppearance.normalizeColorKey(effectiveSetup.config.flashColor)
+                }.label
+                val setupFlashSize = AlertAppearance.sizes.firstOrNull {
+                    it.key == AlertAppearance.normalizeSize(effectiveSetup.config.flashSize)
+                }?.label ?: "Full screen"
+                val setupSound = if (!effectiveSetup.config.sound.enabled) "off" else {
+                    ReminderSounds.choices().firstOrNull {
+                        it.type == effectiveSetup.config.sound.type
+                    }?.label ?: effectiveSetup.config.sound.type.name
+                }
+                Text(
+                    text = "${if (alertSetupId == null) "Default (${alertSetupState.defaultSetup.name})" else effectiveSetup.name} · " +
+                        "Flash ${if (effectiveSetup.config.flashEnabled) "$setupFlashColor · $setupFlashSize" else "off"} · " +
+                        "Sound $setupSound",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         // Main Voice Input Section - Moved voice button to top
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -2526,119 +2609,12 @@ fun InputScreen(
                     
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Alert style: with sound or visual only
                     Text(
-                        text = "🔔 Alert style",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            true to "🔊 With sound",
-                            false to "🔇 Visual only"
-                        ).forEach { (withSound, label) ->
-                            FilterChip(
-                                selected = alertConfig.sound.enabled == withSound,
-                                onClick = {
-                                    alertConfig = alertConfig.copy(
-                                        sound = alertConfig.sound.copy(enabled = withSound),
-                                        vibration = alertConfig.vibration.copy(enabled = withSound)
-                                    )
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = {
-                                    Text(
-                                        label,
-                                        fontSize = 11.sp,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Visual only keeps the screen flash and alarm screen, without sound or vibration.",
+                        text = "🔔 Alert style uses ${if (alertSetupId == null) "Default (${alertSetupState.defaultSetup.name})" else alertSetupId} — " +
+                            "change the Alert Setup chip above, or edit setups in ⚙️ Alert Settings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    // Sound strength choice (part of the per-reminder Alert style)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "🔊 Sound",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        TextButton(
-                            onClick = {
-                                ReminderSounds.playPreview(
-                                    context,
-                                    alertConfig.sound.type,
-                                    alertConfig.sound.volume
-                                )
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text("▶ Test sound", fontSize = 12.sp)
-                        }
-                    }
-                    val soundChoices = ReminderSounds.choices()
-                    soundChoices.chunked(2).forEach { rowChoices ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            rowChoices.forEach { choice ->
-                                FilterChip(
-                                    selected = alertConfig.sound.type == choice.type &&
-                                            alertConfig.sound.enabled,
-                                    onClick = {
-                                        alertConfig = alertConfig.copy(
-                                            sound = alertConfig.sound.copy(
-                                                enabled = true,
-                                                type = choice.type
-                                            ),
-                                            vibration = alertConfig.vibration.copy(enabled = true)
-                                        )
-                                        ReminderSounds.playPreview(
-                                            context,
-                                            choice.type,
-                                            alertConfig.sound.volume
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    label = {
-                                        Text(
-                                            choice.label,
-                                            fontSize = 11.sp,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = if (alertConfig.sound.enabled)
-                            "Tap a sound to choose it and hear a preview. Test sound plays it once."
-                        else
-                            "Visual only is selected. Pick a sound to switch back to With sound.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
 
                     // Repeating alert: fire N times, every X minutes
                     Text(
@@ -2808,7 +2784,7 @@ fun InputScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Alert: ${alertConfig.alertType.name.replace("_", " ")}",
+                                    text = "Setup: ${if (alertSetupId == null) "Default (${alertSetupState.defaultSetup.name})" else alertSetupId}",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
@@ -2953,7 +2929,10 @@ fun InputScreen(
     // Alert Settings Screen Navigation
     if (showAlertSettings) {
         AlertSettingsScreenFixed(
-            onBack = { showAlertSettings = false }
+            onBack = {
+                showAlertSettings = false
+                alertSetupState = AlertSetupStore.load(context)
+            }
         )
     }
     
